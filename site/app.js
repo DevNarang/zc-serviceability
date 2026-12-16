@@ -41,7 +41,7 @@ async function load() {
         sessionStorage.setItem('ss-pass', $('gate-pass').value);
         $('gate').hidden = true;
         resolve(data);
-      } catch { $('gate-error').textContent = 'That passphrase did not work.'; }
+      } catch { $('gate-error').textContent = 'That passphrase did not work.'; $('gate-pass').value = ''; $('gate-pass').focus(); }
     });
   });
 }
