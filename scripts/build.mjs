@@ -30,6 +30,10 @@ export async function encrypt(json, passphrase, iterations = 250000) {
 }
 
 async function main() {
+  // In CI, never publish clear-text data unless explicitly allowed.
+  if (process.env.CI && !process.env.DASHBOARD_PASSPHRASE && process.env.ALLOW_UNENCRYPTED !== 'true') {
+    throw new Error('DASHBOARD_PASSPHRASE secret is not set — refusing to publish unencrypted data. Add the secret (or set ALLOW_UNENCRYPTED=true to publish in the clear).');
+  }
   const rawPath = arg('--raw');
   let raw;
   if (rawPath) raw = JSON.parse(await readFile(rawPath, 'utf8'));

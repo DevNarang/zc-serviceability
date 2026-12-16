@@ -43,7 +43,7 @@ No Airtable token ever reaches the browser. The page only receives the computed 
 | Secret | What it is |
 |---|---|
 | `AIRTABLE_TOKEN` | Airtable personal access token, scopes **`data.records:read`** only, access to **Production_ZC** and **Forward Projection**. |
-| `DASHBOARD_PASSPHRASE` | Optional but recommended. The data is then encrypted (AES-256-GCM, PBKDF2) and the page asks for this passphrase. Without it the numbers are readable by anyone with the URL. |
+| `DASHBOARD_PASSPHRASE` | Required in CI (the build refuses to publish without it unless the repo variable `ALLOW_UNENCRYPTED=true` is set). The data is then encrypted (AES-256-GCM, PBKDF2) and the page asks for this passphrase. Without it the numbers are readable by anyone with the URL. |
 
 Set them with `gh secret set AIRTABLE_TOKEN` and `gh secret set DASHBOARD_PASSPHRASE`, which prompt for the value.
 
