@@ -3,7 +3,7 @@ import { STAGES, STAGE_INDEX, CONFIDENCE_LEVELS, computeBoard, promise, unitsPer
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nf = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
-const cf = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
+const cf = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumSignificantDigits: 3 });
 const n = (v) => nf.format(Math.round(v || 0));
 const c = (v) => (Math.abs(v) < 1000 ? n(v) : cf.format(Math.round(v)));
 const d = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—');
@@ -23,10 +23,12 @@ const opts = () => ({
 
 // ---------- loading (plain or passphrase-protected data) ----------
 async function load() {
-  let res = await fetch('data.json', { cache: 'no-store' });
-  if (res.ok) return res.json();
-  res = await fetch('data.enc.json', { cache: 'no-store' });
-  if (!res.ok) throw new Error('No data file found. Has the build run?');
+  let res = await fetch('data.enc.json', { cache: 'no-store' });
+  if (!res.ok) {
+    res = await fetch('data.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('No data file found. Has the build run?');
+    return res.json();
+  }
   const enc = await res.json();
   const saved = sessionStorage.getItem('ss-pass');
   if (saved) { try { return await decrypt(enc, saved); } catch { sessionStorage.removeItem('ss-pass'); } }
@@ -100,7 +102,7 @@ function renderKpis(board) {
       <div class="name"><span class="dot" style="background:${skuColor(r.sku.id)}"></span>${esc(r.sku.name)} <span class="lbl">${esc(r.sku.code)}</span></div>
       <div class="big">${n(fgNow)}</div><div class="lbl">FG units on hand (warehouse ${c(wh)} · convertors ${c(fgNow - wh)})</div>
       <div class="row"><span>Open POs</span><b>${n(open)}</b></div>
-      <div class="row"><span>Available to promise this week</span><b>${n(Math.max(0, r.atp[0]))}</b></div>
+      <div class="row"><span>Can promise by end of this week</span><b>${n(Math.max(0, r.atp[0]))}</b></div>
       <div class="row"><span class="pill ${st}">${STATUS[st].icon} ${esc(statusText)}</span></div>
     </article>`;
   }).join('');
@@ -180,7 +182,7 @@ function renderLots() {
   const sl = model.sheetLots.filter((s) => s.remaining !== 0 || /not/i.test(s.status));
   $('sheet-table').innerHTML = sl.length ? `<thead><tr><th>Lot</th><th>Status</th><th>Size</th><th class="n">Sheets made</th><th class="n">Sent to convertors</th><th class="n">Remaining</th><th>Sheeted on</th><th>Assigned SKU</th></tr></thead><tbody>${sl.map((s) => `<tr>
       <td>${esc(s.lot)}</td><td>${esc(s.status)}</td><td>${esc(s.size || '—')}</td><td class="n">${n(s.made)}</td><td class="n">${n(s.sent)}</td>
-      <td class="n">${s.remaining < 0 ? `<span class="pill short">✕ ${n(s.remaining)}</span>` : n(s.remaining)}</td><td>${d(s.sheetedOn)}${s.sheetedOn && daysBetween(s.sheetedOn, model.today) > model.params.agedSheetDays ? ` <span class="pill low">! ${daysBetween(s.sheetedOn, model.today)}d old</span>` : ''}</td>
+      <td class="n">${s.remaining < 0 ? `<span class="pill short">✕ ${n(s.remaining)}</span>` : (!s.made && s.expected) ? `<span class="pill muted">≈${n(s.expected)} due ${d(s.due)}</span>` : n(s.remaining)}</td><td>${d(s.sheetedOn)}${s.sheetedOn && daysBetween(s.sheetedOn, model.today) > model.params.agedSheetDays ? ` <span class="pill low">! ${daysBetween(s.sheetedOn, model.today)}d old</span>` : ''}</td>
       <td>${s.sku ? esc(skuName(s.sku)) : '<span class="pill muted">unassigned</span>'}</td></tr>`).join('')}</tbody>`
     : '<tr><td class="empty">Nothing waiting at the sheeter.</td></tr>';
 }
@@ -238,6 +240,11 @@ function runPromise() {
   }
   if (r.committedBefore || r.forecastBefore) lines.push(`Already reserved ahead of it: ${n(r.committedBefore)} on open POs${state.includeForecast ? ` and ${n(r.forecastBefore)} for forecast` : ''}.`);
   if (state.usePool && r.poolByDate) lines.push(`Flexible pool could add up to ${n(r.poolByDate)} units by then (shared with other SKUs).`);
+  if (r.status !== 'yes' && !(state.usePool && state.minConf <= 0.4)) {
+    const wide = promise(model, { ...opts(), minConf: 0.4, usePool: true }, order);
+    if (wide?.status === 'yes') lines.push(`Counting the full pipeline and assigning unassigned paper to this SKU, all of it could be ready by ${d(order.date)}.`);
+    else if (wide?.earliest) lines.push(`Counting the full pipeline and assigning unassigned paper to this SKU, the full quantity could be ready from the <b>week of ${d(wide.earliest)}</b>.`);
+  }
   if (r.sources.length) lines.push(`Supply landing by then: ${r.sources.map((s) => `${esc(s.stage.label)} ${n(s.units)}`).join(' · ')}.`);
   out.innerHTML = `<div class="verdict ${r.status}"><div class="head">${head}</div><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul></div>`;
 }

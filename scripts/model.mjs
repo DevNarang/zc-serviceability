@@ -167,6 +167,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     l.daysLate = l.overdue ? daysBetween(l.planned, today) : 0;
     if (!l.sku) alert('warning', 'Conversion', `Lot ${l.code} has no Output SKU — its ${fmt(l.expectedNet)} units are not counted.`);
     if (l.overdue) alert('serious', 'Conversion', `Lot ${l.code} at ${l.convertor} was due ${l.planned} and is "${l.status}" — ${l.daysLate} day(s) late. Assumed to land in ${P.overdueBufferDays} days.`);
+    if (!l.completed && /partial/i.test(l.status) && !l.actualUnits && l.remaining > 0) alert('warning', 'Conversion', `Lot ${l.code} is "${l.status}" but has no Actual Units in Conversion_Log. "Still to come" (${fmt(l.remaining)}) assumes only the ${fmt(l.done)} units logged in FG_Movements were made — if earlier output from this lot was already dispatched, it is overstated. Enter the units made so far.`);
     if (!l.completed && !l.planned) alert('warning', 'Conversion', `Lot ${l.code} has no expected output date or received date — timed at today + convertor lead time.`);
     if (l.completed && l.actualUnits && l.allocated > l.actualUnits * 1.001) alert('serious', 'Dispatch', `PO allocations against lot ${l.code} (${fmt(l.allocated)}) exceed what it produced (${fmt(l.actualUnits)}).`);
     if (l.remaining > 0 && l.sku) {
@@ -187,7 +188,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     const sheeted = norm(s?.status) === 'sheeted';
     const size = sizeOf(s) || parseSize(tr.lot);
     const skuId = legacySku.get(first(s?.allocatedSku)) || null;
-    const entry = { lot: tr.lot, status: s?.status?.trim() || '—', made: num(tr.made), sent: num(tr.dispatched), remaining: rem, size: size?.key || null, sheetedOn: tr.sheetedOn || null, progress: tr.progress || '', sku: skuId };
+    const entry = { lot: tr.lot, status: s?.status?.trim() || '—', made: num(tr.made), sent: num(tr.dispatched), remaining: rem, size: size?.key || null, sheetedOn: tr.sheetedOn || null, progress: tr.progress || '', sku: skuId, expected: num(s?.sheetsExpected) || null, due: s?.outExpected || null };
     sheetLots.push(entry);
     if (rem < -0.5) {
       alert('critical', 'Sheeting', `Sheet lot ${tr.lot} shows ${fmt(rem)} sheets remaining — one convertor transfer covers several lots with a single sheet count. Split that transfer into one row per lot.`);
