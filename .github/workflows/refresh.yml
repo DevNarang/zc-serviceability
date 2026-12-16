@@ -2,7 +2,7 @@ name: Refresh dashboard
 
 on:
   schedule:
-    - cron: '0 2-15 * * *'   # hourly, 07:30–20:30 IST
+    - cron: '17 2-15 * * *'  # hourly at :17 UTC = 07:47–20:47 IST (off the busy top of the hour)
   workflow_dispatch:          # "Run workflow" button for an on-demand refresh
   push:
     branches: [main]

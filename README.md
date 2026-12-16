@@ -29,7 +29,7 @@ forecast (and upside), and whether to use the flexible pool.
 
 ## How it runs
 
-`.github/workflows/refresh.yml` runs hourly 07:30–20:30 IST, on every push, and on demand
+`.github/workflows/refresh.yml` runs hourly 07:47–20:47 IST, on every push, and on demand
 (Actions → *Refresh dashboard* → *Run workflow*). It:
 
 1. runs the tests (`npm test`),
