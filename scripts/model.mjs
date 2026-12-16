@@ -1,0 +1,367 @@
+// Turns raw Airtable rows into the serviceability model: supply items (FG-equivalent,
+// dated, with confidence), the flexible pool (unassigned paper in kg), demand, lots in
+// flight, stock reconciliation and data-health alerts.
+import { addDays, daysBetween, parseSize, kgPerSheet } from '../site/engine.js';
+import { DEFAULTS, TABLES } from './config.mjs';
+
+const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+const first = (v) => (Array.isArray(v) ? v[0] : v) ?? null;
+const num = (v) => {
+  const x = Array.isArray(v) ? v.reduce((a, b) => a + (+b || 0), 0) : +v;
+  return Number.isFinite(x) ? x : 0;
+};
+const lotKey = (s) => String(s || '').toUpperCase().replace(/\s+/g, '');
+const fmt = (n) => Math.round(n).toLocaleString('en-IN');
+const SEV = { critical: 0, serious: 1, warning: 2, info: 3 };
+
+export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = new Date().toISOString() }) {
+  const P = { ...p0 };
+  const alerts = [];
+  const alert = (severity, area, message) => alerts.push({ severity, area, message });
+  const T = (k) => raw[k] || [];
+
+  // ---------- facilities ----------
+  const facilities = T('facilities').filter((f) => f.name).map((f) => ({
+    id: f.id, name: String(f.name).trim(), type: f.type || null, city: f.city || null,
+    wastage: f.wastage ?? null, leadDays: f.leadDays ?? null, transitIn: f.transitIn ?? null,
+    sheetDays: [f.sheetDays0 ?? null, f.sheetDays5 ?? null, f.sheetDays15 ?? null],
+    aliases: String(f.aliases || '').split(',').map((s) => s.trim()).filter(Boolean),
+  }));
+  const facById = new Map(facilities.map((f) => [f.id, f]));
+  const facByName = new Map();
+  for (const f of facilities) for (const n of [f.name, ...f.aliases]) facByName.set(norm(n), f);
+  const unknownFac = new Set();
+  const resolveFac = (name) => {
+    if (!name) return null;
+    const f = facByName.get(norm(name));
+    if (!f) unknownFac.add(String(name).trim());
+    return f || null;
+  };
+  const warehouse = facilities.find((f) => f.type === 'Warehouse') || null;
+  const defSheeter = resolveFac(P.defaultSheeter);
+  const defConv = resolveFac(P.defaultConvertor);
+  const transitInto = (f) => f?.transitIn ?? P.transitDays;
+  const leadOf = (f) => f?.leadDays ?? P.convertorLeadDays;
+  const convWaste = (f) => f?.wastage ?? P.convertorWastage;
+  const sheetWaste = (f) => f?.wastage ?? P.sheeterWastage;
+  const sheetingDays = (f, mt) => {
+    const [a, b, c] = f?.sheetDays || [];
+    return (mt <= 5 ? a : mt <= 15 ? b : c) ?? P.sheetingDays;
+  };
+  // Pipeline timing for unassigned paper once it is sheeted: to convertor + conversion.
+  const sheetsToFG = transitInto(defConv) + leadOf(defConv);
+
+  // ---------- SKUs ----------
+  const skus = T('skus').filter((s) => s.code).map((s) => ({
+    id: s.id, code: s.code, name: s.type || s.code, client: s.client || null,
+    ups: num(s.ups) || null, safety: num(s.safety),
+    sizes: String(s.sizes || '').split(',').map((x) => parseSize(x)?.key).filter(Boolean),
+  }));
+  const skuById = new Map(skus.map((s) => [s.id, s]));
+  for (const s of skus) if (!s.ups) alert('serious', 'Masters', `SKU ${s.code} has no "Ups per Sheet" — sheets and reels can't be converted to ${s.name} units.`);
+  // Sheeting_Log allocates to the legacy FG_SKU_Master; map those by name ("BT Croissant Box" -> Croissant Box).
+  const legacySku = new Map();
+  for (const l of T('fgSkuMaster')) {
+    const hit = skus.find((s) => norm(l.name).includes(norm(s.name)) || norm(l.name) === norm(s.code));
+    if (hit) legacySku.set(l.id, hit.id);
+  }
+
+  const gsms = T('sheeting').map((s) => num(s.gsm)).filter((g) => g > 0).sort((a, b) => a - b);
+  if (gsms.length) P.gsm = gsms[Math.floor(gsms.length / 2)];
+
+  // ---------- FG ledger ----------
+  const IN = new Set(['Opening Balance', 'Produced', 'Adjustment +']);
+  const OUT = new Set(['Dispatched to Customer', 'Rejected / Damaged', 'Adjustment -']);
+  const moves = [];
+  for (const m of T('movements')) {
+    const fac = facById.get(first(m.facility));
+    const sku = first(m.sku);
+    const qty = num(m.qty);
+    if (!fac || !skuById.has(sku) || !m.type || !m.date || !qty) {
+      alert('warning', 'FG ledger', `FG movement #${m.num ?? '?'} is missing a date, facility, SKU, type or quantity — it is ignored.`);
+      continue;
+    }
+    const to = facById.get(first(m.transferTo)) || null;
+    if (m.type === 'Transfer' && !to) {
+      alert('serious', 'FG ledger', `FG movement #${m.num} is a Transfer with no "Transfer To" — the stock leaves ${fac.name} but arrives nowhere.`);
+    }
+    moves.push({ num: m.num, date: m.date, fac, to, sku, type: m.type, qty, lot: m.lot || null, po: m.po || null });
+  }
+  moves.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const balancesAsOf = (date) => {
+    const bal = new Map();
+    const add = (f, sku, q) => { const k = `${f.id}|${sku}`; bal.set(k, (bal.get(k) || 0) + q); };
+    for (const m of moves) {
+      if (date && m.date > date) break;
+      if (IN.has(m.type)) add(m.fac, m.sku, m.qty);
+      else if (OUT.has(m.type)) add(m.fac, m.sku, -m.qty);
+      else if (m.type === 'Transfer') { add(m.fac, m.sku, -m.qty); if (m.to) add(m.to, m.sku, m.qty); }
+    }
+    return bal;
+  };
+  const bal = balancesAsOf(null);
+  const lotDone = new Map();
+  const producedNoLot = new Map();
+  const poShipped = new Map();
+  for (const m of moves) {
+    if ((m.type === 'Produced' || m.type === 'Opening Balance') && m.lot) lotDone.set(lotKey(m.lot), (lotDone.get(lotKey(m.lot)) || 0) + m.qty);
+    if (m.type === 'Produced' && !m.lot) { const k = `${m.fac.id}|${m.sku}`; producedNoLot.set(k, (producedNoLot.get(k) || 0) + m.qty); }
+    if (m.type === 'Dispatched to Customer' && m.po) { const k = `${lotKey(m.po)}|${m.sku}`; poShipped.set(k, (poShipped.get(k) || 0) + m.qty); }
+  }
+
+  const supply = [];
+  const pool = [];
+  const fgStock = [];
+  for (const [k, q] of bal) {
+    const [fid, sku] = k.split('|');
+    const fac = facById.get(fid);
+    fgStock.push({ facility: fac.name, facilityType: fac.type, sku, qty: q });
+    if (q < -0.5) alert('critical', 'FG ledger', `Ledger shows ${fmt(q)} ${skuById.get(sku)?.name} at ${fac.name} — more went out than was logged in.`);
+    if (q <= 0) continue;
+    const isWh = fac.type === 'Warehouse';
+    supply.push({
+      stage: isWh ? 'fg_wh' : 'fg_conv', sku, units: q, conf: isWh ? 1 : 0.95,
+      ready: isWh ? today : addDays(today, transitInto(warehouse)), facility: fac.name, ref: 'FG ledger',
+    });
+  }
+
+  // ---------- lots in conversion ----------
+  const transferById = new Map(T('transfers').map((t) => [t.id, t]));
+  const allocByLot = new Map();
+  for (const a of T('allocations')) for (const l of a.lot || []) allocByLot.set(l, (allocByLot.get(l) || 0) + num(a.qty));
+  const lots = T('conversion').map((c) => {
+    const t = transferById.get(first(c.transfer));
+    const sku = skuById.get(first(c.sku)) || null;
+    const facName = first(c.convertor) || t?.convertor || null;
+    const fac = resolveFac(facName);
+    const sheets = num(c.sheets) || num(t?.sheets);
+    const ups = num(c.ups) || sku?.ups || 0;
+    const expectedNet = Math.round(sheets * ups * (1 - convWaste(fac)));
+    const status = String(c.status || '').trim() || 'Not set';
+    const completed = /^completed/i.test(status);
+    const keys = [...new Set([lotKey(c.code), lotKey(t?.code)].filter(Boolean))];
+    const logged = keys.reduce((s, k) => s + (lotDone.get(k) || 0), 0);
+    const done = Math.max(logged, num(c.actualUnits));
+    const received = first(c.received) || t?.date || null;
+    const planned = c.expectedDate || (received ? addDays(received, leadOf(fac)) : null);
+    return {
+      id: c.id, code: c.code || t?.code || '?', sku: sku?.id || null, skuName: sku?.name || '—',
+      convertor: fac?.name || facName || '—', facId: fac?.id || null, sheets, ups, expectedNet, done,
+      remaining: completed ? 0 : Math.max(0, expectedNet - done), status, completed, received,
+      planned, plannedAssumed: !c.expectedDate, actualUnits: num(c.actualUnits) || null,
+      allocated: allocByLot.get(c.id) || 0,
+    };
+  });
+  // "Produced" logged without a lot code: take it off the oldest open lot at that convertor.
+  for (const [k, q0] of producedNoLot) {
+    let q = q0;
+    const [fid, sku] = k.split('|');
+    for (const l of lots.filter((x) => x.facId === fid && x.sku === sku && x.remaining > 0).sort((a, b) => (a.received || '') < (b.received || '') ? -1 : 1)) {
+      const take = Math.min(q, l.remaining);
+      l.remaining -= take; l.done += take; q -= take;
+      if (q <= 0) break;
+    }
+  }
+  for (const l of lots) {
+    l.overdue = !l.completed && l.remaining > 0 && !!l.planned && l.planned < today;
+    l.daysLate = l.overdue ? daysBetween(l.planned, today) : 0;
+    if (!l.sku) alert('warning', 'Conversion', `Lot ${l.code} has no Output SKU — its ${fmt(l.expectedNet)} units are not counted.`);
+    if (l.overdue) alert('serious', 'Conversion', `Lot ${l.code} at ${l.convertor} was due ${l.planned} and is "${l.status}" — ${l.daysLate} day(s) late. Assumed to land in ${P.overdueBufferDays} days.`);
+    if (!l.completed && !l.planned) alert('warning', 'Conversion', `Lot ${l.code} has no expected output date or received date — timed at today + convertor lead time.`);
+    if (l.completed && l.actualUnits && l.allocated > l.actualUnits * 1.001) alert('serious', 'Dispatch', `PO allocations against lot ${l.code} (${fmt(l.allocated)}) exceed what it produced (${fmt(l.actualUnits)}).`);
+    if (l.remaining > 0 && l.sku) {
+      const fac = facById.get(l.facId);
+      const ready = l.overdue ? addDays(today, P.overdueBufferDays) : (l.planned || addDays(today, leadOf(fac)));
+      supply.push({ stage: 'conversion', sku: l.sku, units: l.remaining, conf: 0.9, ready, facility: l.convertor, ref: l.code });
+    }
+  }
+
+  // ---------- sheets & reels at the sheeter ----------
+  const sheetingById = new Map(T('sheeting').map((s) => [s.id, s]));
+  const sizeOf = (s) => parseSize(s?.lot) || (first(s?.deckle) && s?.cutWidth ? parseSize(`${first(s.deckle)}x${s.cutWidth}`) : null);
+  const fallbackSize = parseSize('1120x630');
+  const sheetLots = [];
+  for (const tr of T('sheetTracker')) {
+    const s = sheetingById.get(first(tr.sheetingLot));
+    const rem = num(tr.remaining);
+    const sheeted = norm(s?.status) === 'sheeted';
+    const size = sizeOf(s) || parseSize(tr.lot);
+    const skuId = legacySku.get(first(s?.allocatedSku)) || null;
+    const entry = { lot: tr.lot, status: s?.status?.trim() || '—', made: num(tr.made), sent: num(tr.dispatched), remaining: rem, size: size?.key || null, sheetedOn: tr.sheetedOn || null, progress: tr.progress || '', sku: skuId };
+    sheetLots.push(entry);
+    if (rem < -0.5) {
+      alert('critical', 'Sheeting', `Sheet lot ${tr.lot} shows ${fmt(rem)} sheets remaining — one convertor transfer covers several lots with a single sheet count. Split that transfer into one row per lot.`);
+      continue;
+    }
+    if (!sheeted || rem <= 0) continue;
+    const kg = num(tr.remainingKg) || rem * kgPerSheet(size || fallbackSize, num(s?.gsm) || P.gsm);
+    const ready = addDays(today, sheetsToFG);
+    if (tr.sheetedOn && daysBetween(tr.sheetedOn, today) > P.agedSheetDays) {
+      alert('warning', 'Sheeting', `${fmt(rem)} sheets of lot ${tr.lot} are still at the sheeter ${daysBetween(tr.sheetedOn, today)} days after sheeting (${tr.sheetedOn}).`);
+    }
+    const sku = skuById.get(skuId);
+    if (sku?.ups) supply.push({ stage: 'sheets', sku: sku.id, units: rem * sku.ups * (1 - P.convertorWastage), conf: 0.8, ready, facility: P.defaultSheeter, ref: tr.lot });
+    else pool.push({ stage: 'sheets', kg, sheets: rem, size: size?.key || null, conf: 0.8, ready, facility: P.defaultSheeter, ref: tr.lot });
+  }
+  for (const s of T('sheeting')) {
+    if (!norm(s.status).startsWith('not sheeted')) continue;
+    const fac = resolveFac(first(s.facility)) || defSheeter;
+    const size = sizeOf(s) || fallbackSize;
+    const gross = num(s.sheetsExpected);
+    if (!gross) { alert('warning', 'Sheeting', `Sheeting lot ${s.lot} is not sheeted and has no expected sheet count — not counted.`); continue; }
+    const sheets = gross * (1 - sheetWaste(fac));
+    const kg = sheets * kgPerSheet(size, num(s.gsm) || P.gsm);
+    let atSheeter = s.outExpected || addDays(s.inward || today, sheetingDays(fac, kg / 1000));
+    const conf = 0.7;
+    if (atSheeter < today) {
+      alert('serious', 'Sheeting', `Sheeting lot ${s.lot} was due out ${atSheeter} and is still not sheeted.`);
+      atSheeter = addDays(today, P.overdueBufferDays);
+    }
+    const ready = addDays(atSheeter, sheetsToFG);
+    const sku = skuById.get(legacySku.get(first(s.allocatedSku)));
+    if (sku?.ups) supply.push({ stage: 'reels_sheeter', sku: sku.id, units: sheets * sku.ups * (1 - P.convertorWastage), conf, ready, facility: fac?.name, ref: s.lot });
+    else pool.push({ stage: 'reels_sheeter', kg, sheets, size: size.key, conf, ready, facility: fac?.name, ref: s.lot });
+  }
+
+  // ---------- coated reels still at the coater ----------
+  const reelGroups = new Map();
+  let invalidStatus = { n: 0, kg: 0 };
+  const held = new Map();
+  for (const r of T('coating')) {
+    const kg = num(r.kg);
+    const st = String(r.dispatchStatus || '').trim();
+    const hasMtn = (r.mtn || []).length > 0;
+    if (r.pass2 && r.pass2 < '2020') alert('warning', 'Coating', `Reel ${r.reel} has Second Pass date ${r.pass2} — looks like a typo.`);
+    if (st === 'Dispatch Status') { invalidStatus.n++; invalidStatus.kg += kg; }
+    if (st === 'Held') { const h = held.get(r.facility) || { n: 0, kg: 0 }; h.n++; h.kg += kg; held.set(r.facility, h); continue; }
+    if (hasMtn || st === 'Dispatched') continue;
+    const key = `${r.facility}|${r.pass2 ? 'done' : 'pending'}`;
+    const g = reelGroups.get(key) || { coater: r.facility, pass2: !!r.pass2, n: 0, kg: 0 };
+    g.n++; g.kg += kg;
+    reelGroups.set(key, g);
+  }
+  if (invalidStatus.n) alert('warning', 'Coating', `${invalidStatus.n} reels (${fmt(invalidStatus.kg)} kg) have Dispatch Status set to the value "Dispatch Status". They are on an MTN, so they are treated as dispatched — set the status to Dispatched.`);
+  for (const [c, h] of held) alert('info', 'Coating', `${h.n} reels (${fmt(h.kg)} kg) at ${c} are Held and excluded from supply.`);
+  const reels = [];
+  for (const g of reelGroups.values()) {
+    const coater = resolveFac(g.coater);
+    const atCoater = g.pass2 ? today : addDays(today, P.secondPassPendingDays);
+    const atSheeter = addDays(atCoater, transitInto(defSheeter));
+    const sheeted = addDays(atSheeter, sheetingDays(defSheeter, g.kg / 1000));
+    const ready = addDays(sheeted, sheetsToFG);
+    const kg = g.kg * (1 - sheetWaste(defSheeter));
+    reels.push({ ...g, ready, kgNet: kg });
+    pool.push({ stage: 'reels_coater', kg, size: null, conf: g.pass2 ? 0.6 : 0.5, ready, facility: coater?.name || g.coater, ref: `${g.n} reels${g.pass2 ? '' : ', 2nd pass pending'}` });
+  }
+
+  // ---------- coating plan (Forward Projection) ----------
+  for (const key of ['planITapes', 'planDelkart', 'planDM']) {
+    const coaterName = TABLES[key].coater;
+    const coater = resolveFac(coaterName);
+    let stale = 0;
+    for (const d of T(key)) {
+      if (!/second/i.test(d.layer || '') || d.actual != null || !(num(d.planned) > 0) || !d.date) continue;
+      if (d.date < today) { stale++; continue; }
+      const mt = num(d.planned);
+      const kg = mt * 1000 * (1 - (coater?.wastage ?? 0.01)) * (1 - sheetWaste(defSheeter));
+      const sheeted = addDays(addDays(d.date, transitInto(defSheeter)), sheetingDays(defSheeter, mt));
+      pool.push({ stage: 'coating_plan', kg, size: null, conf: 0.4, ready: addDays(sheeted, sheetsToFG), facility: coaterName, ref: `L2 plan ${d.date}` });
+    }
+    if (stale) alert('warning', 'Coating plan', `${stale} planned Second Layer day(s) at ${coaterName} are in the past with no actual output — enter actuals in Forward Projection or the plan is ignored.`);
+  }
+
+  // ---------- demand ----------
+  const demand = [];
+  const history = [];
+  const poMonth = new Map();
+  const shippedBySku = new Map();
+  for (const r of T('pos')) {
+    const sku = first(r.sku);
+    if (!skuById.has(sku) || !r.po) continue;
+    const qty = num(r.qty);
+    const dispatched = r.status === 'Dispatched';
+    const ledger = poShipped.get(`${lotKey(r.po)}|${sku}`) || 0;
+    const done = dispatched ? qty : Math.min(qty, Math.max(num(r.dispatchedQty), ledger));
+    const month = (r.requiredDate || r.poDate || today).slice(0, 7);
+    poMonth.set(`${sku}|${month}`, (poMonth.get(`${sku}|${month}`) || 0) + qty);
+    shippedBySku.set(sku, (shippedBySku.get(sku) || 0) + done);
+    if (dispatched) {
+      if (!r.dispatchDate) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}) is marked Dispatched but has no dispatch date.`);
+      if (!(r.allocations || []).length) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}, ${fmt(qty)}) is Dispatched with no lot allocation — FG used is untraceable.`);
+      history.push({ po: r.po, sku, qty, poDate: r.poDate, dispatchDate: r.dispatchDate, city: r.city, days: r.poDate && r.dispatchDate ? daysBetween(r.poDate, r.dispatchDate) : null });
+      continue;
+    }
+    const remaining = qty - done;
+    if (remaining <= 0) continue;
+    const date = r.requiredDate || addDays(r.poDate || today, P.poLeadDays);
+    demand.push({ type: 'po', po: r.po, sku, qty: remaining, ordered: qty, date, assumedDate: !r.requiredDate, city: r.city || null, poDate: r.poDate || null, overdue: date < today });
+  }
+  const thisMonth = today.slice(0, 7);
+  const fcGroups = new Map();
+  for (const f of T('forecast')) {
+    const sku = first(f.sku);
+    if (!skuById.has(sku) || !f.month || !(num(f.qty) > 0)) continue;
+    const month = f.month.slice(0, 7);
+    if (month < thisMonth) continue;
+    const k = `${sku}|${month}`;
+    const g = fcGroups.get(k) || { sku, month, Committed: 0, Likely: 0, Upside: 0 };
+    g[f.confidence || 'Likely'] = (g[f.confidence || 'Likely'] || 0) + num(f.qty);
+    fcGroups.set(k, g);
+  }
+  for (const g of fcGroups.values()) {
+    let covered = poMonth.get(`${g.sku}|${g.month}`) || 0; // POs consume forecast, committed first
+    for (const c of ['Committed', 'Likely', 'Upside']) {
+      const net = Math.max(0, g[c] - covered);
+      covered = Math.max(0, covered - g[c]);
+      if (net > 0) demand.push({ type: 'forecast', sku: g.sku, month: g.month, confidence: c, qty: net, gross: g[c] });
+    }
+  }
+
+  // ---------- reconciliation ----------
+  const latest = new Map();
+  for (const c of T('counts')) {
+    const fac = facById.get(first(c.facility));
+    const sku = first(c.sku);
+    if (!fac || !skuById.has(sku) || !c.date) continue;
+    const k = `${fac.id}|${sku}`;
+    if (!latest.has(k) || latest.get(k).date <= c.date) latest.set(k, { date: c.date, qty: num(c.qty), fac });
+  }
+  const recon = [];
+  const keys = new Set([...latest.keys(), ...bal.keys()]);
+  for (const k of keys) {
+    const [fid, sku] = k.split('|');
+    const fac = facById.get(fid);
+    const cnt = latest.get(k);
+    const ledgerAtCount = cnt ? (balancesAsOf(cnt.date).get(k) || 0) : null;
+    const gap = cnt ? cnt.qty - ledgerAtCount : null;
+    const flagged = cnt && Math.abs(gap) > P.countTolerance * Math.max(cnt.qty, ledgerAtCount, 1);
+    if (flagged) alert('serious', 'Stock count', `${fac.name} counted ${fmt(cnt.qty)} ${skuById.get(sku).name} on ${cnt.date}, ledger said ${fmt(ledgerAtCount)} (gap ${fmt(gap)}).`);
+    recon.push({ facility: fac.name, facilityType: fac.type, sku, ledgerNow: bal.get(k) || 0, countDate: cnt?.date || null, counted: cnt?.qty ?? null, ledgerAtCount, gap, flagged: !!flagged });
+  }
+  // Logs cross-check per SKU: produced (conversion actuals) - shipped (PO lines) vs ledger on hand.
+  const logRecon = skus.map((s) => {
+    const produced = lots.filter((l) => l.sku === s.id).reduce((a, l) => a + (l.actualUnits || 0), 0);
+    const shipped = shippedBySku.get(s.id) || 0;
+    const ledgerNow = [...bal].filter(([k]) => k.endsWith(`|${s.id}`)).reduce((a, [, q]) => a + q, 0);
+    return { sku: s.id, produced, shipped, implied: produced - shipped, ledgerNow, gap: ledgerNow - (produced - shipped) };
+  });
+  for (const r of logRecon) {
+    const s = skuById.get(r.sku);
+    if (r.shipped > r.produced) alert('serious', 'Traceability', `${s.name}: ${fmt(r.shipped)} units dispatched but conversion logs record only ${fmt(r.produced)} produced — production is missing from Conversion_Log.`);
+  }
+
+  // Unassigned paper whose sheet size no SKU lists can't be promised to anyone.
+  const allSizes = new Set(skus.flatMap((s) => s.sizes));
+  const orphan = new Map();
+  for (const it of pool) if (it.size && allSizes.size && !allSizes.has(it.size)) orphan.set(it.size, (orphan.get(it.size) || 0) + it.kg);
+  for (const [size, kg] of orphan) alert('warning', 'Masters', `${fmt(kg)} kg of ${size} sheets/reels match no SKU's "Compatible Sheet Sizes" — add the size to the SKU it is meant for, or it can't be promised.`);
+
+  for (const n of unknownFac) alert('warning', 'Masters', `"${n}" is used in the logs but is not in Facilities — add it, or add it under "Other Names Used".`);
+
+  alerts.sort((a, b) => SEV[a.severity] - SEV[b.severity]);
+  return {
+    version: 1, generatedAt, today, params: P,
+    facilities: facilities.map(({ id, name, type, city, wastage, leadDays, transitIn }) => ({ id, name, type, city, wastage, leadDays, transitIn })),
+    skus, supply, pool, demand, lots, sheetLots, reels, fgStock, recon, logRecon, history, alerts,
+  };
+}

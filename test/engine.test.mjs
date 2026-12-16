@@ -1,0 +1,86 @@
+// Synthetic data only — no real business data in the repo.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildModel } from '../scripts/model.mjs';
+import { computeBoard, promise, weekStarts, spreadMonth } from '../site/engine.js';
+import { encrypt } from '../scripts/build.mjs';
+
+const TODAY = '2026-03-04'; // a Wednesday
+const raw = {
+  skus: [{ id: 'skuA', code: 'A', type: 'Box A', ups: 4, sizes: '1000x500', safety: 100 }],
+  fgSkuMaster: [{ id: 'legA', name: 'Old Box A' }],
+  facilities: [
+    { id: 'wh', name: 'Warehouse', type: 'Warehouse' },
+    { id: 'cv', name: 'Conv One', type: 'Convertor', aliases: 'Conv 1', wastage: 0, leadDays: 5, transitIn: 1 },
+    { id: 'sh', name: 'Sheeter One', type: 'Sheeter', wastage: 0, sheetDays0: 2, sheetDays5: 3, sheetDays15: 4 },
+  ],
+  movements: [
+    { id: 'm1', num: 1, date: '2026-03-01', facility: ['wh'], sku: ['skuA'], type: 'Opening Balance', qty: 1000 },
+    { id: 'm2', num: 2, date: '2026-03-02', facility: ['cv'], sku: ['skuA'], type: 'Produced', qty: 300, lot: 'L1/A' },
+    { id: 'm3', num: 3, date: '2026-03-03', facility: ['cv'], sku: ['skuA'], type: 'Transfer', qty: 200, transferTo: ['wh'] },
+  ],
+  counts: [{ id: 'c1', date: '2026-03-03', facility: ['wh'], sku: ['skuA'], qty: 1100 }],
+  forecast: [],
+  pos: [
+    { id: 'p1', po: 'PO-1', sku: ['skuA'], qty: 1500, poDate: '2026-03-01', requiredDate: '2026-03-20', status: 'In progress' },
+    { id: 'p2', po: 'PO-0', sku: ['skuA'], qty: 50, poDate: '2026-02-01', dispatchDate: '2026-02-03', status: 'Dispatched', allocations: ['a1'] },
+  ],
+  allocations: [],
+  conversion: [{ id: 'k1', code: 'L1/A', transfer: ['t1'], status: 'Not Completed', convertor: ['Conv 1'], sheets: [250], ups: 4, received: ['2026-03-01'], expectedDate: '2026-03-10', sku: ['skuA'] }],
+  transfers: [{ id: 't1', code: 'L1', sheets: 250, convertor: 'Conv 1', date: '2026-03-01' }],
+  sheeting: [], sheetTracker: [], coating: [], planITapes: [], planDelkart: [], planDM: [],
+};
+
+test('ledger balances, transfers and lot remaining', () => {
+  const m = buildModel(raw, { today: TODAY });
+  const wh = m.supply.find((s) => s.stage === 'fg_wh');
+  const cv = m.supply.find((s) => s.stage === 'fg_conv');
+  assert.equal(wh.units, 1200); // 1000 opening + 200 transferred in
+  assert.equal(cv.units, 100); // 300 produced - 200 sent
+  const lot = m.supply.find((s) => s.stage === 'conversion');
+  assert.equal(lot.units, 700); // 250 sheets x 4 ups - 300 already produced
+  assert.equal(lot.ready, '2026-03-10');
+  const rec = m.recon.find((r) => r.facility === 'Warehouse');
+  assert.equal(rec.ledgerAtCount, 1200);
+  assert.equal(rec.gap, -100);
+  assert.ok(m.alerts.some((a) => a.area === 'Stock count'));
+});
+
+test('board nets open POs and ATP protects later commitments', () => {
+  const m = buildModel(raw, { today: TODAY });
+  const b = computeBoard(m, { minConf: 0.9, includeForecast: false, forecastConfidences: [], usePool: false });
+  const row = b.rows[0];
+  // Week 0: 1200 + 100 = 1300 on hand. Week 1 (9 Mar): +700. PO 1500 due 20 Mar (week 2).
+  assert.equal(row.projected[0], 1300);
+  assert.equal(row.projected[2], 500);
+  assert.equal(row.atp[0], 500); // only 500 can be promised now without hurting PO-1
+});
+
+test('promise answers yes / partial with earliest date', () => {
+  const m = buildModel(raw, { today: TODAY });
+  const o = { minConf: 0.9, includeForecast: false, forecastConfidences: [], usePool: false };
+  assert.equal(promise(m, o, { sku: 'skuA', qty: 400, date: '2026-03-05' }).status, 'yes');
+  const p = promise(m, o, { sku: 'skuA', qty: 800, date: '2026-03-05' });
+  assert.equal(p.status, 'partial');
+  assert.equal(p.byDate, 500);
+  assert.equal(p.earliest, null); // 800 never free within supply on hand
+});
+
+test('forecast is netted by POs in the same month and spread over remaining weeks', () => {
+  const r2 = { ...raw, forecast: [{ id: 'f1', month: '2026-03-01', sku: ['skuA'], qty: 2000, confidence: 'Committed' }] };
+  const m = buildModel(r2, { today: TODAY });
+  const f = m.demand.find((d) => d.type === 'forecast');
+  assert.equal(f.qty, 500); // 2000 - 1500 on PO this month
+  const parts = spreadMonth('2026-03', TODAY, weekStarts(TODAY, 12));
+  assert.ok(Math.abs(parts.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
+});
+
+test('encryption round-trips with WebCrypto', async () => {
+  const { webcrypto: crypto } = await import('node:crypto');
+  const enc = await encrypt('{"ok":true}', 'pass', 1000);
+  const ub = (s) => Uint8Array.from(Buffer.from(s, 'base64'));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('pass'), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: ub(enc.salt), iterations: enc.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub(enc.iv) }, key, ub(enc.ct));
+  assert.equal(new TextDecoder().decode(pt), '{"ok":true}');
+});

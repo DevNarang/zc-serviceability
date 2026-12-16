@@ -1,0 +1,12 @@
+{
+  "name": "sales-serviceability",
+  "private": true,
+  "type": "module",
+  "description": "Sales serviceability tracker built from Airtable, published to GitHub Pages.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "npx --yes http-server dist -p 8080 -c-1"
+  }
+}

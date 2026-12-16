@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sales Serviceability</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="gate" class="gate" hidden>
+    <form id="gate-form" class="gate-card">
+      <h1>Sales Serviceability</h1>
+      <p>This dashboard is protected. Enter the passphrase you were given.</p>
+      <label for="gate-pass">Passphrase</label>
+      <input id="gate-pass" type="password" autocomplete="current-password" required>
+      <button type="submit">Open dashboard</button>
+      <p id="gate-error" class="gate-error" role="alert"></p>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <header class="top">
+      <div>
+        <h1>Sales Serviceability</h1>
+        <p class="sub" id="asof"></p>
+      </div>
+      <nav class="jump" aria-label="Sections">
+        <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a>
+        <a href="#demand">Demand</a><a href="#lots">Lots</a><a href="#stock">Stock</a><a href="#health">Data health</a>
+      </nav>
+    </header>
+
+    <section class="controls" aria-label="Scenario">
+      <label>Count supply that is
+        <select id="opt-conf"></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="opt-fc" checked> Reserve for forecast</label>
+      <label class="chk"><input type="checkbox" id="opt-fc-upside"> incl. upside</label>
+      <label class="chk"><input type="checkbox" id="opt-pool"> Use unassigned paper (flexible pool)</label>
+    </section>
+
+    <main>
+      <section id="kpis" class="kpis" aria-label="Headline"></section>
+
+      <section id="board" class="card">
+        <div class="card-head">
+          <h2>Availability board</h2>
+          <p class="hint">Projected FG position at the end of each week = supply ready by then − open POs − forecast. Red means a commitment can't be met; amber means below safety stock.</p>
+        </div>
+        <div class="scroll"><table id="board-table" class="board"></table></div>
+        <div class="legend" id="board-legend"></div>
+      </section>
+
+      <section id="promise" class="card">
+        <div class="card-head">
+          <h2>Can we promise this order?</h2>
+          <p class="hint">Checks the order against what is not already committed, under the scenario above.</p>
+        </div>
+        <form id="promise-form" class="promise-form">
+          <label>SKU <select id="p-sku" required></select></label>
+          <label>Quantity (units) <input id="p-qty" type="number" min="1" step="1" required></label>
+          <label>Needed by <input id="p-date" type="date" required></label>
+          <button type="submit">Check</button>
+        </form>
+        <div id="promise-result" class="promise-result" aria-live="polite"></div>
+      </section>
+
+      <section id="pipeline" class="card">
+        <div class="card-head">
+          <h2>Pipeline by stage</h2>
+          <p class="hint">FG-equivalent units already assigned to a SKU, by how far they are from being ready. Darker = more certain.</p>
+        </div>
+        <div id="pipe-chart" class="hbars"></div>
+        <div class="legend" id="pipe-legend"></div>
+        <h3>Unassigned paper (flexible pool)</h3>
+        <p class="hint">Sheets and reels not yet tied to a SKU. Shown in kg with what they could become.</p>
+        <div class="scroll"><table id="pool-table" class="data"></table></div>
+      </section>
+
+      <section id="demand" class="card">
+        <div class="card-head"><h2>Open demand</h2></div>
+        <div class="two">
+          <div><h3>Open PO lines</h3><div class="scroll"><table id="po-table" class="data"></table></div></div>
+          <div><h3>Forecast not yet covered by POs</h3><div class="scroll"><table id="fc-table" class="data"></table></div></div>
+        </div>
+      </section>
+
+      <section id="lots" class="card">
+        <div class="card-head"><h2>Lots in flight</h2></div>
+        <h3>At convertors</h3>
+        <div class="scroll"><table id="lot-table" class="data"></table></div>
+        <h3>At the sheeter</h3>
+        <div class="scroll"><table id="sheet-table" class="data"></table></div>
+      </section>
+
+      <section id="stock" class="card">
+        <div class="card-head">
+          <h2>FG stock &amp; reconciliation</h2>
+          <p class="hint">Ledger = FG_Movements. Count = latest FG_Stock_Count. A gap above tolerance is flagged.</p>
+        </div>
+        <div class="scroll"><table id="recon-table" class="data"></table></div>
+        <h3>Cross-check against production logs</h3>
+        <div class="scroll"><table id="logrecon-table" class="data"></table></div>
+      </section>
+
+      <section id="health" class="card">
+        <div class="card-head">
+          <h2>Data health</h2>
+          <p class="hint">Problems in the Airtable data that make this page less reliable. Fixing them is the fastest way to better promises.</p>
+        </div>
+        <ul id="alerts" class="alerts"></ul>
+      </section>
+
+      <section id="history" class="card">
+        <div class="card-head"><h2>Service history</h2><p class="hint">Days from PO date to dispatch, dispatched lines.</p></div>
+        <div class="scroll"><table id="hist-table" class="data"></table></div>
+      </section>
+
+      <section id="assumptions" class="card">
+        <div class="card-head"><h2>Assumptions</h2><p class="hint">Used where Airtable has no value. Change them in <code>scripts/config.mjs</code> or fill the Facilities table.</p></div>
+        <div class="scroll"><table id="param-table" class="data"></table></div>
+      </section>
+    </main>
+    <footer class="foot">Built from Airtable (Production_ZC, Forward Projection). Read-only — update data through the Airtable forms.</footer>
+  </div>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
