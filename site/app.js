@@ -94,7 +94,11 @@ function renderKpis(board) {
   const html = board.rows.map((r) => {
     const fgNow = model.supply.filter((s) => s.sku === r.sku.id && (s.stage === 'fg_wh' || s.stage === 'fg_conv')).reduce((a, s) => a + s.units, 0);
     const wh = model.supply.filter((s) => s.sku === r.sku.id && s.stage === 'fg_wh').reduce((a, s) => a + s.units, 0);
-    const open = model.demand.filter((x) => x.sku === r.sku.id && x.type === 'po').reduce((a, x) => a + x.qty, 0);
+    const openPos = model.demand.filter((x) => x.sku === r.sku.id && x.type === 'po').sort((a, b) => (a.date < b.date ? -1 : 1));
+    const open = openPos.reduce((a, x) => a + x.qty, 0);
+    const shortPo = (po) => String(po).replace(/^.*PO-/i, 'PO ');
+    const poLines = openPos.slice(0, 4).map((p) => `<div class="row sub"><span>${esc(shortPo(p.po))} · due ${d(p.date)}${p.assumedDate ? ' (est.)' : ''}${p.overdue ? ' <span class="pill short">✕ late</span>' : ''}</span><b>${n(p.qty)}</b></div>`).join('')
+      + (openPos.length > 4 ? `<div class="row sub"><a href="#demand">+${openPos.length - 4} more →</a></div>` : '');
     const short = firstShort(r, board.weeks);
     const st = short ? 'short' : r.status.slice(0, board.weeks.length).includes('low') ? 'low' : 'ok';
     const statusText = short ? `Short from week of ${d(short)}` : st === 'low' ? 'Dips below safety stock' : `Covered for ${board.weeks.length} weeks`;
@@ -103,7 +107,7 @@ function renderKpis(board) {
       <div class="big">${n(fgNow)}</div><div class="lbl">finished boxes in stock</div>
       <div class="row"><span>At warehouse</span><b>${n(wh)}</b></div>
       <div class="row"><span>At convertors</span><b>${n(fgNow - wh)}</b></div>
-      <div class="row"><span>Open POs</span><b>${n(open)}</b></div>
+      <div class="row"><span>Open POs</span><b>${n(open)}</b></div>${poLines}
       <div class="row"><span class="pill ${st}">${STATUS[st].icon} ${esc(statusText)}</span></div>
     </article>`;
   }).join('');

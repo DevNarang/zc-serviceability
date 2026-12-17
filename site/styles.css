@@ -52,6 +52,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px 24px 40px; display: grid
 .kpi .lbl { color: var(--ink-2); font-size: 12px; }
 .kpi .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-top: 6px; color: var(--ink-2); }
 .kpi .row b { color: var(--ink); font-weight: 600; }
+.kpi .row.sub { margin-top: 2px; padding-left: 12px; font-size: 12px; }
+.kpi .row.sub b { font-weight: 500; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
 
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
