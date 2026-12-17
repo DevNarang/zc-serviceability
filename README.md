@@ -38,6 +38,17 @@ forecast (and upside), and whether to use the flexible pool.
 
 No Airtable token ever reaches the browser. The page only receives the computed data.
 
+### Refresh triggered from Airtable
+
+GitHub's own schedule can be delayed or skipped, so Airtable also starts the refresh.
+The script is in `airtable/refresh-dashboard.js`. It uses an Airtable secret named `GITHUB_TOKEN`:
+a fine-grained GitHub token limited to this repository, with **Actions: Read and write** only.
+
+| Automation (Production_ZC) | Trigger |
+|---|---|
+| Dashboard refresh — hourly | At scheduled time: daily, 07:30 to 20:30 IST, every hour |
+| Dashboard refresh — new entry | When a record is created in FG_Movements (and optionally PO_Dispatch Data, FG_Stock_Count, Demand_Forecast) |
+
 ### Repository secrets
 
 | Secret | What it is |
