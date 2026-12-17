@@ -100,9 +100,10 @@ function renderKpis(board) {
     const statusText = short ? `Short from week of ${d(short)}` : st === 'low' ? 'Dips below safety stock' : `Covered for ${board.weeks.length} weeks`;
     return `<article class="kpi">
       <div class="name"><span class="dot" style="background:${skuColor(r.sku.id)}"></span>${esc(r.sku.name)} <span class="lbl">${esc(r.sku.code)}</span></div>
-      <div class="big">${n(fgNow)}</div><div class="lbl">FG units on hand (warehouse ${c(wh)} · convertors ${c(fgNow - wh)})</div>
+      <div class="big">${n(fgNow)}</div><div class="lbl">finished boxes in stock</div>
+      <div class="row"><span>At warehouse</span><b>${n(wh)}</b></div>
+      <div class="row"><span>At convertors</span><b>${n(fgNow - wh)}</b></div>
       <div class="row"><span>Open POs</span><b>${n(open)}</b></div>
-      <div class="row"><span>Can promise by end of this week</span><b>${n(Math.max(0, r.atp[0]))}</b></div>
       <div class="row"><span class="pill ${st}">${STATUS[st].icon} ${esc(statusText)}</span></div>
     </article>`;
   }).join('');
@@ -123,7 +124,7 @@ function renderBoard(board) {
       const label = w === weeks.length ? 'Beyond horizon' : `Week of ${d(weeks[w])}`;
       const tipHtml = `<b>${esc(r.sku.name)} · ${esc(label)}</b>` + tipRows([
         ['Supply landing', n(r.supply[w])], ['Open POs due', n(r.firm[w])], ['Forecast', n(r.forecast[w])],
-        ['Projected position', n(v)], ['Can still promise', n(Math.max(0, r.atp[w]))], ['Status', STATUS[st].label],
+        ['Projected position', n(v)], ['Status', STATUS[st].label],
       ]);
       return `<td class="cell ${st}" data-tip="${esc(tipHtml)}"><span>${STATUS[st].icon} ${c(v)}</span></td>`;
     }).join('');
