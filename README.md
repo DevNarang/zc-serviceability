@@ -29,7 +29,7 @@ forecast (and upside), and whether to use the flexible pool.
 
 ## How it runs
 
-`.github/workflows/refresh.yml` runs hourly 07:47–20:47 IST, on every push, and on demand
+`.github/workflows/refresh.yml` runs every hour (see below), on every push, and on demand
 (Actions → *Refresh dashboard* → *Run workflow*). It:
 
 1. runs the tests (`npm test`),
@@ -38,16 +38,15 @@ forecast (and upside), and whether to use the flexible pool.
 
 No Airtable token ever reaches the browser. The page only receives the computed data.
 
-### Refresh triggered from Airtable
+### What keeps it hourly
 
-GitHub's own schedule can be delayed or skipped, so Airtable also starts the refresh.
-The script is in `airtable/refresh-dashboard.js`. It uses an Airtable secret named `GITHUB_TOKEN`:
-a fine-grained GitHub token limited to this repository, with **Actions: Read and write** only.
+GitHub's cron never fired for this repository, so `.github/workflows/hourly-loop.yml` keeps time:
+it waits on the timer of the `hourly-timer` environment (60 minutes, no runner used while waiting),
+starts *Refresh dashboard*, then queues its own next round, day and night.
 
-| Automation (Production_ZC) | Trigger |
-|---|---|
-| Dashboard refresh — hourly | At scheduled time: daily, 07:30 to 20:30 IST, every hour |
-| Dashboard refresh — new entry | When a record is created in FG_Movements (and optionally PO_Dispatch Data, FG_Stock_Count, Demand_Forecast) |
+- **Change the interval:** Settings -> Environments -> `hourly-timer` -> Wait timer.
+- **Stop it:** cancel the waiting *Hourly refresh loop* run. **Restart it:** *Run workflow*, or push to `main`.
+- `watchdog.yml` is a cron-based backup that restarts the loop if it ever stops.
 
 ### Repository secrets
 

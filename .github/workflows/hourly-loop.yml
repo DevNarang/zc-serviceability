@@ -1,0 +1,39 @@
+name: Hourly refresh loop
+
+# GitHub's own cron never fired for this repo, so this workflow keeps time itself:
+#   wait (timer on the "hourly-timer" environment, no runner is used while waiting)
+#   -> start "Refresh dashboard" -> queue the next round of this loop.
+# To stop it: cancel the waiting run. To start it: Run workflow, or push to main.
+# To change the interval: Settings -> Environments -> hourly-timer -> Wait timer.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  actions: write
+
+# One loop only: an extra start waits in line and is replaced by the next round.
+concurrency:
+  group: hourly-refresh-loop
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    environment: hourly-timer
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start the dashboard refresh
+        run: |
+          for i in 1 2 3 4 5; do gh workflow run refresh.yml --ref main && exit 0; sleep 20; done
+          exit 1
+      - name: Queue the next round
+        if: ${{ !cancelled() }}
+        run: |
+          for i in 1 2 3 4 5; do gh workflow run hourly-loop.yml --ref main && exit 0; sleep 20; done
+          exit 1
