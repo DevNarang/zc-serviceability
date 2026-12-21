@@ -118,6 +118,16 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .gate-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px; width: min(380px, 100%); display: grid; gap: 10px; }
 .gate-card p { color: var(--ink-2); margin: 0; }
 .gate-error { color: var(--crit-ink) !important; min-height: 1em; }
+.refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; }
+.refresh .sub { margin: 0; }
+button.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+button:disabled { opacity: 0.6; cursor: progress; }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 400; text-decoration: underline; cursor: pointer; }
+.refresh-setup { max-width: 1352px; margin: 8px auto 0; }
+.refresh-setup ol { margin: 12px 0 4px; padding-left: 20px; }
+.refresh-setup li { margin-bottom: 8px; }
+.token-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.token-form input { flex: 1 1 260px; max-width: 420px; }
 .foot { text-align: center; color: var(--ink-2); font-size: 12px; padding: 0 24px 32px; }
 
 @media (max-width: 720px) {
@@ -125,4 +135,4 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .hbar { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
 }
-@media print { .controls, .jump { display: none; } .card { break-inside: avoid; } }
+@media print { .controls, .jump, .refresh, .refresh-setup { display: none; } .card { break-inside: avoid; } }

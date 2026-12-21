@@ -24,12 +24,33 @@
       <div>
         <h1>Sales Serviceability</h1>
         <p class="sub" id="asof"></p>
+        <div class="refresh">
+          <button type="button" id="refresh-btn" class="secondary">↻ Refresh now</button>
+          <span id="refresh-status" class="sub" role="status" aria-live="polite"></span>
+          <button type="button" id="refresh-forget" class="link" hidden>Forget saved token</button>
+        </div>
       </div>
       <nav class="jump" aria-label="Sections">
         <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a>
         <a href="#demand">Demand</a><a href="#lots">Lots</a><a href="#stock">Stock</a><a href="#health">Data health</a>
       </nav>
     </header>
+
+    <section id="refresh-setup" class="card refresh-setup" aria-label="Set up one-click refresh" hidden>
+      <h2>Set up one-click refresh</h2>
+      <p class="sub">The button starts the "Refresh dashboard" job on GitHub, which reads Airtable again and republishes this page. To do that it needs a GitHub token saved in this browser. The token is sent only to GitHub.</p>
+      <ol>
+        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a fine-grained token</a>. Repository access: <b>Only select repositories → zc-serviceability</b>. Permissions: <b>Actions → Read and write</b>. Nothing else.</li>
+        <li>Paste it here:
+          <form id="token-form" class="token-form">
+            <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token" required>
+            <button type="submit">Save and refresh</button>
+          </form>
+          <p id="token-error" class="gate-error" role="alert"></p>
+        </li>
+      </ol>
+      <p class="sub">No token? <a href="https://github.com/DevNarang/zc-serviceability/actions/workflows/refresh.yml" target="_blank" rel="noopener">Run the job on GitHub</a> (Run workflow → Run workflow), then reload this page in about 2 minutes. <button type="button" id="refresh-close" class="link">Close</button></p>
+    </section>
 
     <section class="controls" aria-label="Scenario">
       <label>Count supply that is

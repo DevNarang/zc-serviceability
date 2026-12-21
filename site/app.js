@@ -55,6 +55,102 @@ async function decrypt(enc, pass) {
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
+// ---------- refresh from the page ----------
+// Starts the "Refresh dashboard" GitHub job with a token saved in this browser, follows
+// the run, then reloads once the republished data is newer than what is on screen.
+const REPO = 'DevNarang/zc-serviceability';
+const WF_API = `https://api.github.com/repos/${REPO}/actions/workflows/refresh.yml`;
+const TOKEN_KEY = 'ss-gh-token';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let refreshing = false;
+const setStatus = (html) => { $('refresh-status').innerHTML = html; };
+const showForget = () => { $('refresh-forget').hidden = !localStorage.getItem(TOKEN_KEY); };
+
+async function gh(url, opts = {}) {
+  const res = await fetch(url, {
+    ...opts,
+    cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` },
+  });
+  if ([401, 403, 404].includes(res.status)) throw Object.assign(new Error('token refused'), { tokenRefused: true });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+  return res.status === 204 ? null : res.json();
+}
+
+async function latestGeneratedAt() {
+  const res = await fetch(`data.enc.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) { const r2 = await fetch(`data.json?t=${Date.now()}`, { cache: 'no-store' }); return r2.ok ? (await r2.json()).generatedAt : null; }
+  const pass = sessionStorage.getItem('ss-pass');
+  return pass ? (await decrypt(await res.json(), pass)).generatedAt : null;
+}
+
+async function startRefresh() {
+  if (refreshing) return;
+  if (!localStorage.getItem(TOKEN_KEY)) { $('refresh-setup').hidden = false; $('token-input').focus(); return; }
+  refreshing = true;
+  $('refresh-btn').disabled = true;
+  const shownAt = model.generatedAt;
+  try {
+    setStatus('Starting the refresh…');
+    const before = await gh(`${WF_API}/runs?per_page=1`);
+    const lastId = before.workflow_runs[0]?.id || 0;
+    await gh(`${WF_API}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+    const t0 = Date.now();
+    let done = false;
+    while (!done && Date.now() - t0 < 10 * 60 * 1000) {
+      await sleep(5000);
+      const secs = Math.round((Date.now() - t0) / 1000);
+      // Newest run since the click: a later run (e.g. the hourly one) may replace ours.
+      const run = (await gh(`${WF_API}/runs?per_page=5`)).workflow_runs.filter((r) => r.id > lastId).sort((a, b) => b.id - a.id)[0];
+      if (!run) setStatus(`Waiting for GitHub to start the job… ${secs}s`);
+      else if (run.status !== 'completed' || run.conclusion === 'cancelled') setStatus(`Reading Airtable and rebuilding… ${secs}s (usually 1–2 minutes)`);
+      else if (run.conclusion === 'success') done = true;
+      else throw Object.assign(new Error('job failed'), { runUrl: run.html_url });
+    }
+    if (!done) throw new Error('it is taking longer than 10 minutes');
+    setStatus('Loading the new data…');
+    for (let i = 0; i < 12; i++) {
+      const at = await latestGeneratedAt().catch(() => null);
+      if (at && at !== shownAt) break;
+      await sleep(5000);
+    }
+    location.reload();
+  } catch (e) {
+    if (e.tokenRefused) {
+      localStorage.removeItem(TOKEN_KEY);
+      showForget();
+      setStatus('');
+      $('token-error').textContent = 'GitHub refused the saved token. It may have expired, or it lacks Actions: Read and write on zc-serviceability. Paste a new one.';
+      $('refresh-setup').hidden = false;
+    } else if (e.runUrl) {
+      setStatus(`The refresh failed. <a href="${esc(e.runUrl)}" target="_blank" rel="noopener">See what went wrong on GitHub</a>.`);
+    } else {
+      setStatus(`Could not refresh: ${esc(e.message)}.`);
+    }
+  } finally {
+    refreshing = false;
+    $('refresh-btn').disabled = false;
+  }
+}
+
+function wireRefresh() {
+  showForget();
+  $('refresh-btn').addEventListener('click', startRefresh);
+  $('refresh-close').addEventListener('click', () => { $('refresh-setup').hidden = true; });
+  $('refresh-forget').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); showForget(); setStatus('Token removed from this browser.'); });
+  $('token-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('token-input').value.trim();
+    $('token-input').value = '';
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { $('token-error').textContent = 'That does not look like a GitHub token (it should start with github_pat_).'; return; }
+    localStorage.setItem(TOKEN_KEY, t);
+    $('token-error').textContent = '';
+    $('refresh-setup').hidden = true;
+    showForget();
+    startRefresh();
+  });
+}
+
 // ---------- tooltip ----------
 const tip = $('tip');
 document.addEventListener('mousemove', (e) => {
@@ -266,6 +362,7 @@ function init() {
   $('opt-fc-upside').addEventListener('change', (e) => { state.upside = e.target.checked; render(); });
   $('opt-pool').addEventListener('change', (e) => { state.usePool = e.target.checked; render(); });
   $('promise-form').addEventListener('submit', (e) => { e.preventDefault(); runPromise(); });
+  wireRefresh();
   renderParams();
   render();
   $('app').hidden = false;

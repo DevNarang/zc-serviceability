@@ -57,6 +57,12 @@ starts *Refresh dashboard*, then queues its own next round, day and night.
 
 Set them with `gh secret set AIRTABLE_TOKEN` and `gh secret set DASHBOARD_PASSPHRASE`, which prompt for the value.
 
+## Refreshing from the page
+
+The **↻ Refresh now** button at the top starts the "Refresh dashboard" job on GitHub, follows it, and reloads the page when the new data is published (usually 1–2 minutes).
+
+It needs a GitHub fine-grained token saved in that browser: repository access *only zc-serviceability*, permission *Actions: Read and write*, nothing else. The first click asks for it. The token is kept in the browser's local storage for devnarang.github.io and sent only to api.github.com; "Forget saved token" removes it. Anyone without a token gets a link to run the job on GitHub instead (that needs write access to the repo).
+
 ## Local use
 
 ```bash
