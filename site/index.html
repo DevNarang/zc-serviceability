@@ -109,13 +109,20 @@
       </section>
 
       <section id="history" class="card">
-        <div class="card-head"><h2>Service history</h2><p class="hint">Days from PO date to dispatch, for dispatched PO lines.</p></div>
-        <div class="scroll"><table id="hist-table" class="data"></table></div>
-        <h3>Boxes per kg of coated paper</h3>
-        <p class="hint">Completed conversion lots, traced from the MTN reel weight through sheeting and transfer to Actual Units. Yield compares boxes per kg with the best possible: every sheet giving its full ups at the paper's GSM, no wastage.</p>
-        <div class="scroll"><table id="yield-sku" class="data"></table></div>
-        <h3>By lot</h3>
-        <div class="scroll"><table id="yield-lots" class="data yield-lots"></table></div>
+        <div class="card-head"><h2>Service history</h2><p class="hint">How fast dispatched POs went out, and how many boxes each kg of coated paper became.</p></div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-tag">Dispatch time</span><h3>Days from PO date to dispatch</h3></div>
+          <p class="hint">Dispatched PO lines.</p>
+          <div class="scroll"><table id="hist-table" class="data"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-tag">Paper yield</span><h3>Boxes per kg of coated paper</h3></div>
+          <p class="hint">Completed conversion lots, traced from the MTN reel weight through sheeting and transfer to Actual Units. Yield compares boxes per kg with the best possible: every sheet giving its full ups at the paper's GSM, no wastage.</p>
+          <h4>By SKU</h4>
+          <div class="scroll"><table id="yield-sku" class="data"></table></div>
+          <h4>By lot</h4>
+          <div class="scroll"><table id="yield-lots" class="data yield-lots"></table></div>
+        </div>
       </section>
 
       <section id="lots" class="card">
