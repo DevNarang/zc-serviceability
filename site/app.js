@@ -341,7 +341,7 @@ function renderParams() {
     ['Convertor wastage (default)', `${p.convertorWastage * 100}%`], ['Sheeter wastage (default)', `${p.sheeterWastage * 100}%`],
     ['Convertor used to time unassigned paper', p.defaultConvertor], ['Sheeter used to time reels', p.defaultSheeter], ['Sheet GSM (median of Sheeting_Log)', p.gsm],
     ['PO required date when blank', `PO date + ${p.poLeadDays} days`], ['Overdue lots assumed to land in', `${p.overdueBufferDays} days`],
-    ['Reels awaiting 2nd pass ready in', `${p.secondPassPendingDays} days`], ['Count vs ledger tolerance', `${p.countTolerance * 100}%`], ['Horizon', `${p.horizonWeeks} weeks`],
+    ['Reels awaiting 2nd pass ready in', `${p.secondPassPendingDays} days`], ['Horizon', `${p.horizonWeeks} weeks`],
   ];
   const stages = STAGES.map((s) => [`Confidence — ${s.label}`, `${Math.round(s.conf * 100)}%`]);
   $('param-table').innerHTML = `<tbody>${[...rows, ...stages].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody>`;

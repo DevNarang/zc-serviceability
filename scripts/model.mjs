@@ -1,6 +1,6 @@
 // Turns raw Airtable rows into the serviceability model: supply items (FG-equivalent,
 // dated, with confidence), the flexible pool (unassigned paper in kg), demand, lots in
-// flight, stock reconciliation and data-health alerts.
+// flight and data-health alerts.
 import { addDays, daysBetween, parseSize, kgPerSheet } from '../site/engine.js';
 import { DEFAULTS, TABLES } from './config.mjs';
 
@@ -309,7 +309,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   const demand = [];
   const history = [];
   const poMonth = new Map();
-  const shippedBySku = new Map();
   for (const r of T('pos')) {
     const sku = first(r.sku);
     if (!skuById.has(sku) || !r.po) continue;
@@ -319,7 +318,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     const done = dispatched ? qty : Math.min(qty, Math.max(num(r.dispatchedQty), ledger));
     const month = (r.requiredDate || r.poDate || today).slice(0, 7);
     poMonth.set(`${sku}|${month}`, (poMonth.get(`${sku}|${month}`) || 0) + qty);
-    shippedBySku.set(sku, (shippedBySku.get(sku) || 0) + done);
     if (dispatched) {
       if (!r.dispatchDate) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}) is marked Dispatched but has no dispatch date.`);
       if (!(r.allocations || []).length) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}, ${fmt(qty)}) is Dispatched with no lot allocation — FG used is untraceable.`);
@@ -356,39 +354,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     }
   }
 
-  // ---------- reconciliation ----------
-  const latest = new Map();
-  for (const c of T('counts')) {
-    const fac = facById.get(first(c.facility));
-    const sku = first(c.sku);
-    if (!fac || !skuById.has(sku) || !c.date) continue;
-    const k = `${fac.id}|${sku}`;
-    if (!latest.has(k) || latest.get(k).date <= c.date) latest.set(k, { date: c.date, qty: num(c.qty), fac });
-  }
-  const recon = [];
-  const keys = new Set([...latest.keys(), ...bal.keys()]);
-  for (const k of keys) {
-    const [fid, sku] = k.split('|');
-    const fac = facById.get(fid);
-    const cnt = latest.get(k);
-    const ledgerAtCount = cnt ? (balancesAsOf(cnt.date).get(k) || 0) : null;
-    const gap = cnt ? cnt.qty - ledgerAtCount : null;
-    const flagged = cnt && Math.abs(gap) > P.countTolerance * Math.max(cnt.qty, ledgerAtCount, 1);
-    if (flagged) alert('serious', 'Stock count', `${fac.name} counted ${fmt(cnt.qty)} ${skuById.get(sku).name} on ${cnt.date}, ledger said ${fmt(ledgerAtCount)} (gap ${fmt(gap)}).`);
-    recon.push({ facility: fac.name, facilityType: fac.type, sku, ledgerNow: bal.get(k) || 0, countDate: cnt?.date || null, counted: cnt?.qty ?? null, ledgerAtCount, gap, flagged: !!flagged });
-  }
-  // Logs cross-check per SKU: produced (conversion actuals) - shipped (PO lines) vs ledger on hand.
-  const logRecon = skus.map((s) => {
-    const produced = lots.filter((l) => l.sku === s.id).reduce((a, l) => a + (l.actualUnits || 0), 0);
-    const shipped = shippedBySku.get(s.id) || 0;
-    const ledgerNow = [...bal].filter(([k]) => k.endsWith(`|${s.id}`)).reduce((a, [, q]) => a + q, 0);
-    return { sku: s.id, produced, shipped, implied: produced - shipped, ledgerNow, gap: ledgerNow - (produced - shipped) };
-  });
-  for (const r of logRecon) {
-    const s = skuById.get(r.sku);
-    if (r.shipped > r.produced) alert('serious', 'Traceability', `${s.name}: ${fmt(r.shipped)} units dispatched but conversion logs record only ${fmt(r.produced)} produced — production is missing from Conversion_Log.`);
-  }
-
   // Unassigned paper whose sheet size no SKU lists can't be promised to anyone.
   const allSizes = new Set(skus.flatMap((s) => s.sizes));
   const orphan = new Map();
@@ -401,6 +366,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   return {
     version: 1, generatedAt, today, params: P,
     facilities: facilities.map(({ id, name, type, city, wastage, leadDays, transitIn }) => ({ id, name, type, city, wastage, leadDays, transitIn })),
-    skus, supply, pool, demand, forecastGrid, lots, sheetLots, reels, fgStock, recon, logRecon, history, alerts,
+    skus, supply, pool, demand, forecastGrid, lots, sheetLots, reels, fgStock, history, alerts,
   };
 }

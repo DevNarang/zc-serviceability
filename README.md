@@ -10,7 +10,7 @@ Airtable stays the place where people work. Each party updates their own part th
 | Role | Form (Airtable, Production_ZC) | Writes to |
 |---|---|---|
 | Convertors, warehouse, dispatch | **FG Daily Movement** | `FG_Movements` |
-| Ops team | **FG Stock Count** | `FG_Stock_Count` |
+| Ops team | **FG Stock Count** | `FG_Stock_Count` (kept in Airtable; the dashboard does not read it) |
 | Sales | **New Customer PO** | `PO_Dispatch Data` |
 | Sales | **Sales Forecast** | `Demand_Forecast` |
 | Production (existing flow) | Coating_Log, MTN_Log, Sheeting_Log, Convertor_Transfers, Conversion_Log | unchanged |
@@ -22,7 +22,7 @@ Airtable stays the place where people work. Each party updates their own part th
 - **Promise check**: SKU + qty + date gives Yes / Partly / No, the earliest full date and the confidence it rests on.
 - **Pipeline by stage**: FG at the warehouse, FG at convertors, in conversion, sheets, reels at the sheeter, reels at the coater, coating plan.
 - **Flexible pool**: paper not yet tied to a SKU, in kg, with what it could become.
-- **Lots in flight**, **FG stock vs counts**, **data-health alerts**, **service history**, **assumptions**.
+- **Lots in flight**, **data-health alerts**, **service history**, **assumptions**.
 
 Scenario switches: which stages to count (Firm / Probable / Full pipeline), whether to reserve for
 forecast (and upside), and whether to use the flexible pool.

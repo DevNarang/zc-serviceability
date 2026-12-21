@@ -35,13 +35,6 @@ export const TABLES = {
       transferTo: 'fldwr0jSms7rkN2kr', lot: 'fldsk9o13hNruyW7N', po: 'fldB2Gursd4FZ0kxy',
     },
   },
-  counts: {
-    base: 'production', id: 'tblsc3mcutatvcwna', // FG_Stock_Count
-    fields: {
-      date: 'fldu1REDVNKQzBfyR', facility: 'fld6XCdRP8ka8jxnU', sku: 'fldQ47AmpjeJfHSzk',
-      qty: 'fldRSsobgTBcKV4xN', lot: 'fldHcAe0u0zkgtn4y',
-    },
-  },
   forecast: {
     base: 'production', id: 'tblE362OiqBh7p0Bq', // Demand_Forecast
     fields: {
@@ -132,6 +125,5 @@ export const DEFAULTS = {
   sheetingDays: 5, // when the sheeter has no sheeting-days band
   agedSheetDays: 30,
   sheetTolerance: 0.005, // sheet-count differences below this share are treated as counting noise
-  countTolerance: 0.05, // count vs ledger gap that raises an alert
   horizonWeeks: 12,
 };

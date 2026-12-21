@@ -40,10 +40,7 @@ test('ledger balances, transfers and lot remaining', () => {
   const lot = m.supply.find((s) => s.stage === 'conversion');
   assert.equal(lot.units, 700); // 250 sheets x 4 ups - 300 already produced
   assert.equal(lot.ready, '2026-03-10');
-  const rec = m.recon.find((r) => r.facility === 'Warehouse');
-  assert.equal(rec.ledgerAtCount, 1200);
-  assert.equal(rec.gap, -100);
-  assert.ok(m.alerts.some((a) => a.area === 'Stock count'));
+  assert.ok(!m.alerts.some((a) => a.area === 'Stock count' || a.area === 'Traceability')); // checks removed from the page
 });
 
 test('board nets open POs and ATP protects later commitments', () => {
