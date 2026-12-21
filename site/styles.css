@@ -73,6 +73,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .data th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
 .data td.n, .data th.n { text-align: right; }
 .fc-grid td { vertical-align: top; }
+.yield-lots td:last-child { white-space: normal; min-width: 190px; }
 .fc-grid td.fcell { min-width: 104px; }
 .fc-grid .fcell b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
 .fc-grid .meter { height: 4px; background: var(--grid); border-radius: 2px; margin: 5px 0 4px; overflow: hidden; }

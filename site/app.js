@@ -343,7 +343,37 @@ function renderHistory() {
   const h = [...model.history].sort((a, b) => (a.dispatchDate || '') < (b.dispatchDate || '') ? 1 : -1);
   const bySku = model.skus.map((s) => { const xs = h.filter((x) => x.sku === s.id && x.days != null).map((x) => x.days); return { s, avg: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null, max: xs.length ? Math.max(...xs) : null, nLines: xs.length }; });
   $('hist-table').innerHTML = `<thead><tr><th>SKU</th><th class="n">Lines</th><th class="n">Avg days PO → dispatch</th><th class="n">Slowest</th></tr></thead><tbody>${bySku.map((x) => `<tr><td><span class="dot" style="background:${skuColor(x.s.id)}"></span> ${esc(x.s.name)}</td><td class="n">${x.nLines}</td><td class="n">${x.avg == null ? '—' : x.avg.toFixed(1)}</td><td class="n">${x.max ?? '—'}</td></tr>`).join('')}</tbody>`;
+  renderYield();
 }
+
+function renderYield() {
+  const ys = model.yieldLots || [];
+  const f1 = (v) => (v == null ? '—' : v.toFixed(1));
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const rows = model.skus.map((s) => {
+    const good = ys.filter((y) => y.sku === s.id && !y.suspect);
+    if (!good.length) return { s, n: 0 };
+    const boxes = good.reduce((a, y) => a + y.boxes, 0);
+    const kg = good.reduce((a, y) => a + y.kg, 0);
+    const ideal = good.reduce((a, y) => a + y.kg * y.best, 0);
+    const low = good.reduce((a, y) => (y.perKg < a.perKg ? y : a));
+    const high = good.reduce((a, y) => (y.perKg > a.perKg ? y : a));
+    return { s, n: good.length, avg: boxes / kg, low, high, yieldPct: boxes / ideal, kg };
+  });
+  $('yield-sku').innerHTML = `<thead><tr><th>SKU</th><th class="n">Lots</th><th class="n">Coated paper used</th><th class="n">Average boxes/kg</th><th class="n">Lowest</th><th class="n">Highest</th><th class="n">Yield vs best possible</th></tr></thead><tbody>${rows.map((r) => `<tr>
+      <td><span class="dot" style="background:${skuColor(r.s.id)}"></span> ${esc(r.s.name)}</td>
+      ${r.n ? `<td class="n">${r.n}</td><td class="n">${n(r.kg)} kg</td><td class="n"><b>${f1(r.avg)}</b></td>
+      <td class="n" data-tip="${esc(`<b>${esc(r.low.code)}</b>`)}">${f1(r.low.perKg)}</td><td class="n" data-tip="${esc(`<b>${esc(r.high.code)}</b>`)}">${f1(r.high.perKg)}</td><td class="n">${pct(r.yieldPct)}</td>`
+        : '<td class="n">0</td><td class="n" colspan="5"><span class="pill muted">no completed lot yet</span></td>'}</tr>`).join('')}</tbody>`;
+  const lots = [...ys].sort((a, b) => (b.completedOn || '').localeCompare(a.completedOn || ''));
+  $('yield-lots').innerHTML = lots.length ? `<thead><tr><th>Lot</th><th>SKU</th><th>Convertor</th><th>Completed</th><th class="n">Coated paper</th><th class="n">Sheets</th><th class="n">Boxes</th><th class="n">Boxes/kg</th><th class="n">Yield</th><th>Dispatched on</th></tr></thead><tbody>${lots.map((y) => `<tr>
+      <td>${esc(y.code)}</td><td><span class="dot" style="background:${skuColor(y.sku)}"></span> ${esc(skuName(y.sku))}</td><td>${esc(y.convertor)}</td><td>${d(y.completedOn)}</td>
+      <td class="n">${n(y.kg)} kg</td><td class="n">${n(y.sheets)}</td><td class="n">${n(y.boxes)}</td><td class="n"><b>${f1(y.perKg)}</b></td>
+      <td class="n" data-tip="${esc(`<b>${esc(y.code)}</b>` + tipRows([['Boxes per kg', f1(y.perKg)], ['Best possible', f1(y.best)], ['Boxes per sheet', (y.boxes / y.sheets).toFixed(2)], ['Ups for this SKU', String(model.skus.find((s) => s.id === y.sku)?.ups ?? '—')]]) + (y.suspect ? '<div>Left out of the averages: check Actual Units or Ups per Sheet.</div>' : ''))}">${y.suspect ? `<span class="pill low">! ${pct(y.yieldPct)} check entry</span>` : pct(y.yieldPct)}</td>
+      <td>${y.pos.length ? y.pos.map((p) => `${esc(p.po)} <span class="sub">(${n(p.qty)})</span>`).join('<br>') : '<span class="sub">no PO allocation</span>'}</td></tr>`).join('')}</tbody>`
+    : '<tr><td class="empty">No completed conversion lot can be traced back to its MTN reel weight yet.</td></tr>';
+}
+
 
 function renderParams() {
   const p = model.params;

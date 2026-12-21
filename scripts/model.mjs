@@ -189,14 +189,18 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   // a transfer shared by several lots only draws what each of them still has.
   const xfers = T('transfers').filter((t) => num(t.sheets) > 0)
     .sort((x, y) => (x.lots || []).length - (y.lots || []).length || String(x.date || '').localeCompare(String(y.date || '')));
+  const drawsByTransfer = new Map(); // transfer id -> [{ id: sheeting lot, sheets }], plus sheets it could not place
   for (const t of xfers) {
-    const linked = (t.lots || []).map((id) => flow.get(id)).filter(Boolean);
+    const linkedIds = (t.lots || []).filter((id) => flow.has(id));
+    const linked = linkedIds.map((id) => flow.get(id));
     let need = num(t.sheets);
     if (!linked.length) {
       alert('warning', 'Sheeting', `Convertor transfer ${t.code || '?'} (${fmt(need)} sheets) is not linked to a sheeting lot, so its sheets are not taken off the sheeter's stock.`);
       continue;
     }
-    for (const l of linked) { const take = Math.min(need, Math.max(0, l.made - l.sent)); l.sent += take; need -= take; }
+    const draws = [];
+    linked.forEach((l, i) => { const take = Math.min(need, Math.max(0, l.made - l.sent)); l.sent += take; need -= take; if (take > 0) draws.push({ id: linkedIds[i], sheets: take }); });
+    if (t.id) drawsByTransfer.set(t.id, { draws, unplaced: need });
     if (need > Math.max(0.5, P.sheetTolerance * num(t.sheets))) {
       alert('serious', 'Sheeting', `Convertor transfer ${t.code || '?'} sent ${fmt(num(t.sheets))} sheets — ${fmt(need)} more than its linked sheeting lot(s) had left. A lot is missing from the transfer's lot link, or a sheet count is wrong.`);
     }
@@ -256,6 +260,51 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     if (atSheeter < today) atSheeter = addDays(today, P.overdueBufferDays);
     alert('warning', 'Sheeting', `${label} (${fmt(num(m.kg))} kg) has no Sheeting_Log row yet — counted as reels on the way to the sheeter. Add its sheeting lot.`);
     pool.push({ stage: 'reels_sheeter', kg, size: null, conf: 0.7, ready: addDays(atSheeter, sheetsToFG), facility: defSheeter?.name || P.defaultSheeter, ref: label });
+  }
+
+  // ---------- boxes per kg of coated paper (completed lots) ----------
+  // Each MTN's reel kg is split over the sheeting lots cut from it by sheet area, giving the
+  // actual kg per sheet; a completed conversion lot is costed at the rates of the sheets its
+  // transfer drew. Best possible = full ups from every sheet at the paper's GSM, no wastage.
+  const sheetById = new Map(sheetRows.map((s) => [s.id, s]));
+  const kgPerSheetActual = new Map();
+  for (const m of T('mtn')) {
+    const rows = sheetRows.filter((s) => (m.sheetingLots || []).includes(s.id) || (s.mtn || []).includes(m.id));
+    const sized = rows.map((s) => ({ s, size: sizeOf(s), made: num(s.sheetsActual) }));
+    if (!(num(m.kg) > 0) || !sized.length || sized.some((x) => !x.size || !(x.made > 0))) continue; // not all sheeted yet
+    const area = sized.reduce((a, x) => a + x.made * x.size.l * x.size.w, 0);
+    for (const x of sized) kgPerSheetActual.set(x.s.id, (num(m.kg) * x.size.l * x.size.w) / area);
+  }
+  const poNumberById = new Map(T('pos').map((r) => [r.id, r.po]));
+  const posByLot = new Map();
+  for (const a of T('allocations')) {
+    for (const lotId of a.lot || []) for (const poId of a.po || []) {
+      const po = poNumberById.get(poId);
+      if (!po) continue;
+      const m = posByLot.get(lotId) || new Map();
+      m.set(po, (m.get(po) || 0) + num(a.qty));
+      posByLot.set(lotId, m);
+    }
+  }
+  const yieldLots = [];
+  for (const c of T('conversion')) {
+    const l = lots.find((x) => x.id === c.id);
+    const sku = skuById.get(l?.sku);
+    if (!l?.completed || !l.actualUnits || !sku?.ups) continue;
+    const d = drawsByTransfer.get(first(c.transfer));
+    if (!d?.draws.length || d.unplaced > 0.5 || d.draws.some((x) => !kgPerSheetActual.has(x.id))) continue;
+    const sheets = d.draws.reduce((a, x) => a + x.sheets, 0);
+    const kg = d.draws.reduce((a, x) => a + x.sheets * kgPerSheetActual.get(x.id), 0);
+    const idealKg = d.draws.reduce((a, x) => { const row = sheetById.get(x.id); return a + x.sheets * kgPerSheet(sizeOf(row), num(row.gsm) || P.gsm); }, 0);
+    const perKg = l.actualUnits / kg;
+    const best = (sheets * sku.ups) / idealKg;
+    const yieldPct = perKg / best;
+    const suspect = yieldPct < 0.6 || yieldPct > 1.05;
+    if (suspect) alert('warning', 'Conversion', `Lot ${l.code} made ${fmt(l.actualUnits)} boxes from ${fmt(sheets)} sheets (${(l.actualUnits / sheets).toFixed(2)} per sheet; ${sku.name} is ${sku.ups} ups) — check its Actual Units or Ups per Sheet. Left out of the boxes-per-kg averages.`);
+    yieldLots.push({
+      code: l.code, sku: sku.id, convertor: l.convertor, completedOn: c.actualDate || null, sheets, kg, boxes: l.actualUnits,
+      perKg, best, yieldPct, suspect, pos: [...(posByLot.get(c.id) || new Map())].map(([po, qty]) => ({ po, qty })),
+    });
   }
 
   // ---------- coated reels still at the coater ----------
@@ -366,6 +415,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   return {
     version: 1, generatedAt, today, params: P,
     facilities: facilities.map(({ id, name, type, city, wastage, leadDays, transitIn }) => ({ id, name, type, city, wastage, leadDays, transitIn })),
-    skus, supply, pool, demand, forecastGrid, lots, sheetLots, reels, fgStock, history, alerts,
+    skus, supply, pool, demand, forecastGrid, yieldLots, lots, sheetLots, reels, fgStock, history, alerts,
   };
 }

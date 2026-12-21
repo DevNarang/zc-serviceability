@@ -114,3 +114,26 @@ test('sheet stock comes from Sheeting_Log minus Convertor_Transfers, with MTN we
   assert.ok(m.pool.some((x) => x.stage === 'reels_sheeter' && /M4/.test(x.ref))); // MTN with no sheeting row
   assert.ok(!m.alerts.some((a) => /more than its linked/.test(a.message)));
 });
+
+test('boxes per kg traces a completed lot back to its MTN reel weight', () => {
+  const r4 = {
+    ...raw,
+    sheeting: [
+      { id: 's1', lot: 'M1 - X/1000x500', status: 'Sheeted ', sheetsActual: 1000, gsm: 315, mtn: ['n1'] },
+      { id: 's2', lot: 'M1 - X/1000x500', status: 'Sheeted ', sheetsActual: 600, gsm: 315, mtn: ['n1'] },
+    ],
+    mtn: [{ id: 'n1', name: 'M1', number: 'M1', date: '2026-02-20', kg: 300, sheetingLots: ['s1', 's2'] }],
+    transfers: [{ id: 't1', code: 'L1', lots: ['s1'], sheets: 250, convertor: 'Conv 1', date: '2026-03-01' }],
+    conversion: [
+      { id: 'k1', code: 'L1/A', transfer: ['t1'], status: 'Completed ', convertor: ['Conv 1'], sheets: [250], ups: 4, sku: ['skuA'], actualUnits: 900, actualDate: '2026-03-05' },
+    ],
+    pos: [{ id: 'p9', po: 'PO-9', sku: ['skuA'], qty: 900, poDate: '2026-03-01', dispatchDate: '2026-03-06', status: 'Dispatched', allocations: ['a9'] }],
+    allocations: [{ id: 'a9', po: ['p9'], lot: ['k1'], qty: 900 }],
+  };
+  const y = buildModel(r4, { today: TODAY }).yieldLots[0];
+  assert.equal(y.kg, 250 * (300 / 1600)); // 300 kg over 1,600 sheets of the same size
+  assert.ok(Math.abs(y.perKg - 900 / 46.875) < 1e-9);
+  assert.ok(Math.abs(y.best - 4 / 0.1575) < 1e-9); // 1000 x 500 mm at 315 gsm = 0.1575 kg a sheet
+  assert.equal(y.suspect, false);
+  assert.deepEqual(y.pos, [{ po: 'PO-9', qty: 900 }]);
+});
