@@ -3,7 +3,7 @@
 
 export const STAGES = [
   { key: 'fg_wh', label: 'FG at warehouse', short: 'Warehouse FG', conf: 1.0 },
-  { key: 'fg_conv', label: 'FG at convertors', short: 'Convertor FG', conf: 0.95 },
+  { key: 'fg_conv', label: 'FG at convertors', short: 'Convertor FG', conf: 1.0 },
   { key: 'conversion', label: 'In conversion', short: 'Converting', conf: 0.9 },
   { key: 'sheets', label: 'Sheets at sheeter', short: 'Sheets', conf: 0.8 },
   { key: 'reels_sheeter', label: 'Reels at sheeter (not sheeted)', short: 'Reels @ sheeter', conf: 0.7 },
@@ -145,7 +145,7 @@ export function promise(model, opts, order) {
   const main = evalAt(opts.minConf, opts.usePool);
   // Highest confidence level at which the full quantity is covered by the date.
   let coveredAt = null;
-  for (const lvl of [1.0, 0.95, 0.9, 0.8, 0.7, 0.6, 0.4]) {
+  for (const lvl of [1.0, 0.9, 0.8, 0.7, 0.6, 0.4]) {
     if (lvl < opts.minConf) break;
     const r = evalAt(lvl, false);
     if (r.byDate >= order.qty) { coveredAt = { conf: lvl, pool: false }; break; }

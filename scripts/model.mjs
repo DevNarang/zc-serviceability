@@ -120,7 +120,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     if (q <= 0) continue;
     const isWh = fac.type === 'Warehouse';
     supply.push({
-      stage: isWh ? 'fg_wh' : 'fg_conv', sku, units: q, conf: isWh ? 1 : 0.95,
+      stage: isWh ? 'fg_wh' : 'fg_conv', sku, units: q, conf: 1,
       ready: isWh ? today : addDays(today, transitInto(warehouse)), facility: fac.name, ref: 'FG ledger',
     });
   }
