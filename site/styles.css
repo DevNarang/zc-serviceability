@@ -83,6 +83,8 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .data tr.group td { background: var(--page); font-weight: 600; border-top: 1px solid var(--axis); }
 .data tr.group .sub { font-weight: 400; }
 .data tbody + tbody tr.group td { padding-top: 9px; }
+.inv-table tfoot td { border-top: 1px solid var(--axis); border-bottom: 0; font-weight: 600; }
+.inv-table .of { color: var(--ink-2); }
 .yield-lots td:last-child { white-space: normal; min-width: 190px; }
 .fc-grid td.fcell { min-width: 104px; }
 .fc-grid .fcell b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }

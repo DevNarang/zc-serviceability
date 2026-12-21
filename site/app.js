@@ -183,6 +183,7 @@ function render() {
   renderPool();
   renderDemand();
   renderLots();
+  renderInventory();
   renderAlerts();
   renderHistory();
   if ($('promise-result').dataset.active) runPromise();
@@ -345,6 +346,39 @@ function renderAlerts() {
     : '<li><span class="sev info">✓ Clean</span><span></span><span>No data issues found.</span></li>';
   const counts = ['critical', 'serious', 'warning', 'info'].map((k) => [k, model.alerts.filter((a) => a.severity === k).length]).filter(([, v]) => v);
   $('health-count').textContent = counts.length ? counts.map(([k, v]) => `${SEV[k].split(' ')[0]} ${v} ${k}`).join(' · ') : '✓ No data issues';
+}
+
+function renderInventory() {
+  const stock = model.fgStock || [];
+  const skus = model.skus;
+  const byFac = new Map();
+  for (const r of stock) {
+    const f = byFac.get(r.facility) || { name: r.facility, type: r.facilityType, cells: new Map(), last: null };
+    f.cells.set(r.sku, r);
+    if (r.lastMove && (!f.last || r.lastMove > f.last)) f.last = r.lastMove;
+    byFac.set(r.facility, f);
+  }
+  const total = (f) => [...f.cells.values()].reduce((a, r) => a + r.qty, 0);
+  const facs = [...byFac.values()];
+  const shown = facs.filter((f) => [...f.cells.values()].some((r) => Math.abs(r.qty) > 0.5))
+    .sort((a, b) => (a.type === 'Warehouse' ? 0 : 1) - (b.type === 'Warehouse' ? 0 : 1) || total(b) - total(a));
+  const empty = facs.length - shown.length;
+  const cell = (f, sku) => {
+    const r = f.cells.get(sku.id);
+    if (!r || Math.abs(r.qty) <= 0.5) return '<td class="n"><span class="of">—</span></td>';
+    const tip = `<b>${esc(sku.name)} at ${esc(f.name)}</b>` + tipRows([...r.byLot.map((l) => [l.lot, n(l.qty)]), ['Last movement', d(r.lastMove)]]);
+    return `<td class="n" data-tip="${esc(tip)}">${r.qty < 0 ? `<span class="pill short">✕ ${n(r.qty)}</span>` : n(r.qty)}</td>`;
+  };
+  if (!shown.length) {
+    $('inv-table').innerHTML = '<tr><td class="empty">No finished boxes on hand anywhere, according to the FG_Movements ledger.</td></tr>';
+    $('inv-note').textContent = '';
+    return;
+  }
+  const colTotal = (sku) => shown.reduce((a, f) => a + (f.cells.get(sku.id)?.qty || 0), 0);
+  $('inv-table').innerHTML = `<thead><tr><th>Location</th><th>Type</th>${skus.map((s) => `<th class="n"><span class="dot" style="background:${skuColor(s.id)}"></span> ${esc(s.name)}</th>`).join('')}<th class="n">Total</th><th>Last movement</th></tr></thead>
+    <tbody>${shown.map((f) => `<tr><td>${esc(f.name)}</td><td><span class="pill muted">${esc(f.type || '—')}</span></td>${skus.map((s) => cell(f, s)).join('')}<td class="n"><b>${n(total(f))}</b></td><td>${d(f.last)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="2">All locations</td>${skus.map((s) => `<td class="n">${n(colTotal(s))}</td>`).join('')}<td class="n">${n(skus.reduce((a, s) => a + colTotal(s), 0))}</td><td></td></tr></tfoot>`;
+  $('inv-note').textContent = empty ? `${empty} other location${empty > 1 ? 's' : ''} in the ledger hold${empty > 1 ? '' : 's'} no boxes right now.` : '';
 }
 
 function renderHistory() {

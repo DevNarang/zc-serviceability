@@ -111,11 +111,28 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
 
   const supply = [];
   const pool = [];
+  // Per location and SKU: which lots the stock is made of, and when it last moved.
+  const lotBal = new Map();
+  const lastMove = new Map();
+  for (const m of moves) {
+    const addLot = (f, q) => {
+      const k = `${f.id}|${m.sku}`;
+      const lots = lotBal.get(k) || new Map();
+      const lot = m.lot ? String(m.lot).trim() : '(no lot)';
+      lots.set(lot, (lots.get(lot) || 0) + q);
+      lotBal.set(k, lots);
+      if (!lastMove.has(k) || lastMove.get(k) < m.date) lastMove.set(k, m.date);
+    };
+    if (IN.has(m.type)) addLot(m.fac, m.qty);
+    else if (OUT.has(m.type)) addLot(m.fac, -m.qty);
+    else if (m.type === 'Transfer') { addLot(m.fac, -m.qty); if (m.to) addLot(m.to, m.qty); }
+  }
   const fgStock = [];
   for (const [k, q] of bal) {
     const [fid, sku] = k.split('|');
     const fac = facById.get(fid);
-    fgStock.push({ facility: fac.name, facilityType: fac.type, sku, qty: q });
+    const byLot = [...(lotBal.get(k) || new Map())].filter(([, v]) => Math.abs(v) > 0.5).map(([lot, v]) => ({ lot, qty: v })).sort((a, b) => b.qty - a.qty);
+    fgStock.push({ facility: fac.name, facilityType: fac.type, sku, qty: q, lastMove: lastMove.get(k) || null, byLot });
     if (q < -0.5) alert('critical', 'FG ledger', `Ledger shows ${fmt(q)} ${skuById.get(sku)?.name} at ${fac.name} — more went out than was logged in.`);
     if (q <= 0) continue;
     const isWh = fac.type === 'Warehouse';
