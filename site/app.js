@@ -320,9 +320,17 @@ function renderForecastGrid() {
 
 function renderLots() {
   const lots = model.lots.filter((l) => !l.completed || l.remaining > 0).sort((a, b) => (a.planned || '9') < (b.planned || '9') ? -1 : 1);
-  $('lot-table').innerHTML = lots.length ? `<thead><tr><th>Lot</th><th>SKU</th><th>Convertor</th><th>Status</th><th class="n">Sheets in</th><th class="n">Expected units (net)</th><th class="n">Already FG</th><th class="n">Still to come</th><th>Expected</th></tr></thead><tbody>${lots.map((l) => `<tr>
-      <td>${esc(l.code)}</td><td>${esc(l.skuName)}</td><td>${esc(l.convertor)}</td><td>${esc(l.status)}</td><td class="n">${n(l.sheets)}</td><td class="n">${n(l.expectedNet)}</td><td class="n">${n(l.done)}</td><td class="n"><b>${n(l.remaining)}</b></td>
-      <td>${d(l.planned)}${l.plannedAssumed ? ' <span class="pill muted">est.</span>' : ''} ${l.overdue ? `<span class="pill short">✕ ${l.daysLate}d late</span>` : ''}</td></tr>`).join('')}</tbody>`
+  // One block per SKU (in the usual SKU order), each with a subtotal row.
+  const groups = [...model.skus.map((s) => ({ name: s.name, color: skuColor(s.id), rows: lots.filter((l) => l.sku === s.id) })),
+    { name: 'No output SKU', color: 'var(--ink-2)', rows: lots.filter((l) => !l.sku) }].filter((g) => g.rows.length);
+  const lotRow = (l) => `<tr>
+      <td>${esc(l.code)}</td><td>${esc(l.convertor)}</td><td>${esc(l.status)}</td><td class="n">${n(l.sheets)}</td><td class="n">${n(l.expectedNet)}</td><td class="n">${n(l.done)}</td><td class="n"><b>${n(l.remaining)}</b></td>
+      <td>${d(l.planned)}${l.plannedAssumed ? ' <span class="pill muted">est.</span>' : ''} ${l.overdue ? `<span class="pill short">✕ ${l.daysLate}d late</span>` : ''}</td></tr>`;
+  const sumOf = (rows, k) => rows.reduce((a, l) => a + (l[k] || 0), 0);
+  $('lot-table').innerHTML = lots.length ? `<thead><tr><th>Lot</th><th>Convertor</th><th>Status</th><th class="n">Sheets in</th><th class="n">Expected units (net)</th><th class="n">Already FG</th><th class="n">Still to come</th><th>Expected</th></tr></thead>${groups.map((g) => `<tbody>
+      <tr class="group"><td colspan="3"><span class="dot" style="background:${g.color}"></span> ${esc(g.name)} <span class="sub">· ${g.rows.length} lot${g.rows.length > 1 ? 's' : ''}${g.rows.some((l) => l.overdue) ? ` · ${g.rows.filter((l) => l.overdue).length} late` : ''}</span></td>
+      <td class="n">${n(sumOf(g.rows, 'sheets'))}</td><td class="n">${n(sumOf(g.rows, 'expectedNet'))}</td><td class="n">${n(sumOf(g.rows, 'done'))}</td><td class="n">${n(sumOf(g.rows, 'remaining'))}</td><td></td></tr>
+      ${g.rows.map(lotRow).join('')}</tbody>`).join('')}`
     : '<tr><td class="empty">No open conversion lots.</td></tr>';
   const sl = model.sheetLots.filter((s) => s.open);
   $('sheet-table').innerHTML = sl.length ? `<thead><tr><th>Lot</th><th>Status</th><th>Size</th><th class="n">Sheets made</th><th class="n">Sent to convertors</th><th class="n">Remaining</th><th>Sheeted on</th><th>Assigned SKU</th></tr></thead><tbody>${sl.map((s) => `<tr>
