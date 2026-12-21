@@ -31,8 +31,8 @@
         </div>
       </div>
       <nav class="jump" aria-label="Sections">
-        <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a>
-        <a href="#demand">Demand</a><a href="#history">History</a><a href="#lots">Lots</a><a href="#health">Data health</a><a href="#assumptions">Assumptions</a>
+        <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a><a href="#lots">Lots</a>
+        <a href="#demand">Demand</a><a href="#history">History</a><a href="#health">Data health</a><a href="#assumptions">Assumptions</a>
       </nav>
     </header>
 
@@ -99,6 +99,15 @@
         <div class="scroll"><table id="pool-table" class="data"></table></div>
       </section>
 
+      <section id="lots" class="card">
+        <div class="card-head"><h2>Lots in flight</h2></div>
+        <h3>At convertors</h3>
+        <div class="scroll"><table id="lot-table" class="data"></table></div>
+        <h3>At the sheeter</h3>
+        <p class="hint">Sheets made (Sheeting_Log) minus sheets sent (Convertor_Transfers). Lots not yet sheeted use the MTN reel weight.</p>
+        <div class="scroll"><table id="sheet-table" class="data"></table></div>
+      </section>
+
       <section id="demand" class="card">
         <div class="card-head"><h2>Open demand</h2></div>
         <h3>Forecast not yet covered by POs</h3>
@@ -123,15 +132,6 @@
           <h4>By lot</h4>
           <div class="scroll"><table id="yield-lots" class="data yield-lots"></table></div>
         </div>
-      </section>
-
-      <section id="lots" class="card">
-        <div class="card-head"><h2>Lots in flight</h2></div>
-        <h3>At convertors</h3>
-        <div class="scroll"><table id="lot-table" class="data"></table></div>
-        <h3>At the sheeter</h3>
-        <p class="hint">Sheets made (Sheeting_Log) minus sheets sent (Convertor_Transfers). Lots not yet sheeted use the MTN reel weight.</p>
-        <div class="scroll"><table id="sheet-table" class="data"></table></div>
       </section>
 
       <section id="health" class="card">
