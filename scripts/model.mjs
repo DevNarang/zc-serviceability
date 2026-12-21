@@ -178,50 +178,84 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   }
 
   // ---------- sheets & reels at the sheeter ----------
-  const sheetingById = new Map(T('sheeting').map((s) => [s.id, s]));
+  // Built from the logs only: Sheeting_Log (sheets made) minus Convertor_Transfers (sheets
+  // sent), with MTN_Log giving the reel weight of lots that are not sheeted yet.
   const sizeOf = (s) => parseSize(s?.lot) || (first(s?.deckle) && s?.cutWidth ? parseSize(`${first(s.deckle)}x${s.cutWidth}`) : null);
   const fallbackSize = parseSize('1120x630');
-  const sheetLots = [];
-  for (const tr of T('sheetTracker')) {
-    const s = sheetingById.get(first(tr.sheetingLot));
-    const rem = num(tr.remaining);
-    const sheeted = norm(s?.status) === 'sheeted';
-    const size = sizeOf(s) || parseSize(tr.lot);
-    const skuId = legacySku.get(first(s?.allocatedSku)) || null;
-    const entry = { lot: tr.lot, status: s?.status?.trim() || '—', made: num(tr.made), sent: num(tr.dispatched), remaining: rem, size: size?.key || null, sheetedOn: tr.sheetedOn || null, progress: tr.progress || '', sku: skuId, expected: num(s?.sheetsExpected) || null, due: s?.outExpected || null };
-    sheetLots.push(entry);
-    if (rem < -0.5) {
-      alert('critical', 'Sheeting', `Sheet lot ${tr.lot} shows ${fmt(rem)} sheets remaining — one convertor transfer covers several lots with a single sheet count. Split that transfer into one row per lot.`);
+  const mtnById = new Map(T('mtn').map((m) => [m.id, m]));
+  const sheetRows = T('sheeting').filter((s) => s.lot);
+  const flow = new Map(sheetRows.map((s) => [s.id, { made: num(s.sheetsActual), sent: 0 }]));
+  // Take each transfer's sheets off the lots it is linked to. One-lot transfers go first, so
+  // a transfer shared by several lots only draws what each of them still has.
+  const xfers = T('transfers').filter((t) => num(t.sheets) > 0)
+    .sort((x, y) => (x.lots || []).length - (y.lots || []).length || String(x.date || '').localeCompare(String(y.date || '')));
+  for (const t of xfers) {
+    const linked = (t.lots || []).map((id) => flow.get(id)).filter(Boolean);
+    let need = num(t.sheets);
+    if (!linked.length) {
+      alert('warning', 'Sheeting', `Convertor transfer ${t.code || '?'} (${fmt(need)} sheets) is not linked to a sheeting lot, so its sheets are not taken off the sheeter's stock.`);
       continue;
     }
-    if (!sheeted || rem <= 0) continue;
-    const kg = num(tr.remainingKg) || rem * kgPerSheet(size || fallbackSize, num(s?.gsm) || P.gsm);
-    const ready = addDays(today, sheetsToFG);
-    if (tr.sheetedOn && daysBetween(tr.sheetedOn, today) > P.agedSheetDays) {
-      alert('warning', 'Sheeting', `${fmt(rem)} sheets of lot ${tr.lot} are still at the sheeter ${daysBetween(tr.sheetedOn, today)} days after sheeting (${tr.sheetedOn}).`);
+    for (const l of linked) { const take = Math.min(need, Math.max(0, l.made - l.sent)); l.sent += take; need -= take; }
+    if (need > Math.max(0.5, P.sheetTolerance * num(t.sheets))) {
+      alert('serious', 'Sheeting', `Convertor transfer ${t.code || '?'} sent ${fmt(num(t.sheets))} sheets — ${fmt(need)} more than its linked sheeting lot(s) had left. A lot is missing from the transfer's lot link, or a sheet count is wrong.`);
     }
-    const sku = skuById.get(skuId);
-    if (sku?.ups) supply.push({ stage: 'sheets', sku: sku.id, units: rem * sku.ups * (1 - P.convertorWastage), conf: 0.8, ready, facility: P.defaultSheeter, ref: tr.lot });
-    else pool.push({ stage: 'sheets', kg, sheets: rem, size: size?.key || null, conf: 0.8, ready, facility: P.defaultSheeter, ref: tr.lot });
   }
-  for (const s of T('sheeting')) {
-    if (!norm(s.status).startsWith('not sheeted')) continue;
+  const sheetLots = [];
+  for (const s of sheetRows) {
+    const f = flow.get(s.id);
     const fac = resolveFac(first(s.facility)) || defSheeter;
-    const size = sizeOf(s) || fallbackSize;
-    const gross = num(s.sheetsExpected);
-    if (!gross) { alert('warning', 'Sheeting', `Sheeting lot ${s.lot} is not sheeted and has no expected sheet count — not counted.`); continue; }
-    const sheets = gross * (1 - sheetWaste(fac));
-    const kg = sheets * kgPerSheet(size, num(s.gsm) || P.gsm);
-    let atSheeter = s.outExpected || addDays(s.inward || today, sheetingDays(fac, kg / 1000));
-    const conf = 0.7;
-    if (atSheeter < today) {
-      alert('serious', 'Sheeting', `Sheeting lot ${s.lot} was due out ${atSheeter} and is still not sheeted.`);
-      atSheeter = addDays(today, P.overdueBufferDays);
+    const size = sizeOf(s);
+    const gsm = num(s.gsm) || P.gsm;
+    const skuId = legacySku.get(first(s.allocatedSku)) || null;
+    const sku = skuById.get(skuId);
+    const status = String(s.status || '').trim() || '—';
+    // A lot whose MTN has no number yet reads " - GB/1120x630": label it so it is recognisable.
+    const lotName = /^\s*-/.test(s.lot) ? `(no MTN number) ${String(s.lot).replace(/^\s*-\s*/, '')}` : String(s.lot).trim();
+    if (norm(s.status).startsWith('not sheeted')) {
+      // Expected sheets: typed in Sheeting_Log, else worked out from the MTN's reel weight.
+      const mtn = mtnById.get(first(s.mtn));
+      let gross = num(s.sheetsExpected);
+      const fromMtn = !gross && num(mtn?.kg) > 0;
+      if (fromMtn) gross = num(mtn.kg) / Math.max(1, (mtn.sheetingLots || []).length) / kgPerSheet(size || fallbackSize, gsm);
+      const sheets = gross * (1 - sheetWaste(fac));
+      const kg = sheets * kgPerSheet(size || fallbackSize, gsm);
+      const due = gross ? (s.outExpected || addDays(s.inward || mtn?.date || today, sheetingDays(fac, kg / 1000))) : null;
+      sheetLots.push({ lot: lotName, status, made: 0, sent: 0, remaining: 0, size: size?.key || null, sheetedOn: null, sku: skuId, expected: gross || null, expectedFromMtn: fromMtn, due, open: true });
+      if (!gross) { alert('warning', 'Sheeting', `Sheeting lot ${lotName} is not sheeted and has neither an expected sheet count nor an MTN weight — not counted.`); continue; }
+      let atSheeter = due;
+      if (atSheeter < today) {
+        alert('serious', 'Sheeting', `Sheeting lot ${lotName} was due out ${atSheeter} and is still not sheeted.`);
+        atSheeter = addDays(today, P.overdueBufferDays);
+      }
+      const ready = addDays(atSheeter, sheetsToFG);
+      if (sku?.ups) supply.push({ stage: 'reels_sheeter', sku: sku.id, units: sheets * sku.ups * (1 - P.convertorWastage), conf: 0.7, ready, facility: fac?.name, ref: lotName });
+      else pool.push({ stage: 'reels_sheeter', kg, sheets, size: size?.key || null, conf: 0.7, ready, facility: fac?.name, ref: lotName });
+      continue;
     }
-    const ready = addDays(atSheeter, sheetsToFG);
-    const sku = skuById.get(legacySku.get(first(s.allocatedSku)));
-    if (sku?.ups) supply.push({ stage: 'reels_sheeter', sku: sku.id, units: sheets * sku.ups * (1 - P.convertorWastage), conf, ready, facility: fac?.name, ref: s.lot });
-    else pool.push({ stage: 'reels_sheeter', kg, sheets, size: size.key, conf, ready, facility: fac?.name, ref: s.lot });
+    if (!f.made) alert('warning', 'Sheeting', `Sheeting lot ${lotName} is marked "${status}" but has no actual sheet count — its sheets are not counted.`);
+    const rem = f.made - f.sent;
+    const open = rem > Math.max(0.5, P.sheetTolerance * f.made);
+    const sheetedOn = s.outActual || null;
+    sheetLots.push({ lot: lotName, status, made: f.made, sent: f.sent, remaining: rem, size: size?.key || null, sheetedOn, sku: skuId, expected: null, due: null, open });
+    if (!open) continue;
+    if (sheetedOn && daysBetween(sheetedOn, today) > P.agedSheetDays) {
+      alert('warning', 'Sheeting', `${fmt(rem)} sheets of lot ${lotName} are still at the sheeter ${daysBetween(sheetedOn, today)} days after sheeting (${sheetedOn}).`);
+    }
+    const ready = addDays(today, sheetsToFG);
+    if (sku?.ups) supply.push({ stage: 'sheets', sku: sku.id, units: rem * sku.ups * (1 - P.convertorWastage), conf: 0.8, ready, facility: fac?.name || P.defaultSheeter, ref: lotName });
+    else pool.push({ stage: 'sheets', kg: rem * kgPerSheet(size || fallbackSize, gsm), sheets: rem, size: size?.key || null, conf: 0.8, ready, facility: fac?.name || P.defaultSheeter, ref: lotName });
+  }
+  // Reels dispatched on an MTN that has no Sheeting_Log row yet: on the way to the sheeter.
+  for (const m of T('mtn')) {
+    const label = String(m.number || '').trim() ? m.name : `MTN of ${m.date || 'unknown date'} from ${m.coater || 'unknown coater'}`;
+    if (!String(m.number || '').trim()) alert('warning', 'MTN', `The ${label} has no MTN number — its sheeting lot shows up without a lot number.`);
+    if ((m.sheetingLots || []).length || !(num(m.kg) > 0)) continue;
+    const kg = num(m.kg) * (1 - sheetWaste(defSheeter));
+    let atSheeter = addDays(addDays(m.date || today, transitInto(defSheeter)), sheetingDays(defSheeter, num(m.kg) / 1000));
+    if (atSheeter < today) atSheeter = addDays(today, P.overdueBufferDays);
+    alert('warning', 'Sheeting', `${label} (${fmt(num(m.kg))} kg) has no Sheeting_Log row yet — counted as reels on the way to the sheeter. Add its sheeting lot.`);
+    pool.push({ stage: 'reels_sheeter', kg, size: null, conf: 0.7, ready: addDays(atSheeter, sheetsToFG), facility: defSheeter?.name || P.defaultSheeter, ref: label });
   }
 
   // ---------- coated reels still at the coater ----------

@@ -69,5 +69,5 @@ python3 -m http.server 8080 --directory dist                      # open http://
 ## Changing the logic
 
 - Field IDs and planning defaults: `scripts/config.mjs`. IDs, not names, are used, so renaming an Airtable column is safe.
-- Supply, demand and alert rules: `scripts/model.mjs`.
+- Supply, demand and alert rules: `scripts/model.mjs`. Sheet stock is Sheeting_Log minus Convertor_Transfers, with MTN_Log weights for lots not yet sheeted; Sheet_Dispatch_Tracker is not read.
 - Board, ATP and promise maths: `site/engine.js` (shared by the build and the page).

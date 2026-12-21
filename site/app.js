@@ -184,12 +184,12 @@ function renderLots() {
       <td>${esc(l.code)}</td><td>${esc(l.skuName)}</td><td>${esc(l.convertor)}</td><td>${esc(l.status)}</td><td class="n">${n(l.sheets)}</td><td class="n">${n(l.expectedNet)}</td><td class="n">${n(l.done)}</td><td class="n"><b>${n(l.remaining)}</b></td>
       <td>${d(l.planned)}${l.plannedAssumed ? ' <span class="pill muted">est.</span>' : ''} ${l.overdue ? `<span class="pill short">✕ ${l.daysLate}d late</span>` : ''}</td></tr>`).join('')}</tbody>`
     : '<tr><td class="empty">No open conversion lots.</td></tr>';
-  const sl = model.sheetLots.filter((s) => s.remaining !== 0 || /not/i.test(s.status));
+  const sl = model.sheetLots.filter((s) => s.open);
   $('sheet-table').innerHTML = sl.length ? `<thead><tr><th>Lot</th><th>Status</th><th>Size</th><th class="n">Sheets made</th><th class="n">Sent to convertors</th><th class="n">Remaining</th><th>Sheeted on</th><th>Assigned SKU</th></tr></thead><tbody>${sl.map((s) => `<tr>
       <td>${esc(s.lot)}</td><td>${esc(s.status)}</td><td>${esc(s.size || '—')}</td><td class="n">${n(s.made)}</td><td class="n">${n(s.sent)}</td>
-      <td class="n">${s.remaining < 0 ? `<span class="pill short">✕ ${n(s.remaining)}</span>` : (!s.made && s.expected) ? `<span class="pill muted">≈${n(s.expected)} due ${d(s.due)}</span>` : n(s.remaining)}</td><td>${d(s.sheetedOn)}${s.sheetedOn && daysBetween(s.sheetedOn, model.today) > model.params.agedSheetDays ? ` <span class="pill low">! ${daysBetween(s.sheetedOn, model.today)}d old</span>` : ''}</td>
+      <td class="n">${s.remaining < 0 ? `<span class="pill short">✕ ${n(s.remaining)}</span>` : (!s.made && s.expected) ? `<span class="pill muted">≈${n(s.expected)}${s.expectedFromMtn ? ' (from MTN weight)' : ''} due ${d(s.due)}</span>` : n(s.remaining)}</td><td>${d(s.sheetedOn)}${s.sheetedOn && daysBetween(s.sheetedOn, model.today) > model.params.agedSheetDays ? ` <span class="pill low">! ${daysBetween(s.sheetedOn, model.today)}d old</span>` : ''}</td>
       <td>${s.sku ? esc(skuName(s.sku)) : '<span class="pill muted">unassigned</span>'}</td></tr>`).join('')}</tbody>`
-    : '<tr><td class="empty">Nothing waiting at the sheeter.</td></tr>';
+    : '<tr><td class="empty">Nothing waiting at the sheeter: every sheeted lot has gone to a convertor.</td></tr>';
 }
 
 function renderRecon() {

@@ -85,14 +85,14 @@ export const TABLES = {
       cutWidth: 'fldaaEuO4q1MGmT4n', sheetsExpected: 'fldwisdTlTKSBoylv', outExpected: 'fldmffWzOmlWATATk',
       sheetsActual: 'fld3VuZC4SOb7FUL1', gsm: 'fldhyHeqnMxoflTGK', deckle: 'fldtb6vfCEh4zehiO',
       facility: 'fldPWNIiPBsoJF98N', outActual: 'fldaIjfH2rUjQgSFV', allocatedSku: 'fldqzjxIPYWp4ITLC',
+      mtn: 'fldcjiShKeMAOrXQW',
     },
   },
-  sheetTracker: {
-    base: 'production', id: 'tble5ZZ3N3i6EdJxD', // Sheet_Dispatch_Tracker
+  mtn: {
+    base: 'production', id: 'tblCwTGYqXx4E1xAJ', // MTN_Log (coater -> sheeter)
     fields: {
-      lot: 'fldLQKRBZDYl1CulW', sheetingLot: 'fldZodIaGTWnTpWii', made: 'fldRboORNdZIpRBh7',
-      weight: 'fldB7zNmTrNFfnrfQ', sheetedOn: 'fld2AY9tqTQUBBwVS', dispatched: 'fldLZlJHR5nP8nG7y',
-      remaining: 'fld5FDfMY0jNAkVCx', remainingKg: 'fldlgTIdXbf8O2bfT', progress: 'fldN9KdGZuses0UZn',
+      name: 'fld5l5ECVELLREmnn', number: 'fldGXrZn9Gu972N4w', date: 'fldRVYjodNZcy7jPi',
+      coater: 'fldeNeBrtaDYTUogC', kg: 'fld2CCZo0smqjRccN', sheetingLots: 'fldhYdfYGBE2MUCog',
     },
   },
   coating: {
@@ -131,6 +131,7 @@ export const DEFAULTS = {
   secondPassPendingDays: 3,
   sheetingDays: 5, // when the sheeter has no sheeting-days band
   agedSheetDays: 30,
+  sheetTolerance: 0.005, // sheet-count differences below this share are treated as counting noise
   countTolerance: 0.05, // count vs ledger gap that raises an alert
   horizonWeeks: 12,
 };

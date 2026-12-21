@@ -28,7 +28,7 @@ const raw = {
   allocations: [],
   conversion: [{ id: 'k1', code: 'L1/A', transfer: ['t1'], status: 'Not Completed', convertor: ['Conv 1'], sheets: [250], ups: 4, received: ['2026-03-01'], expectedDate: '2026-03-10', sku: ['skuA'] }],
   transfers: [{ id: 't1', code: 'L1', sheets: 250, convertor: 'Conv 1', date: '2026-03-01' }],
-  sheeting: [], sheetTracker: [], coating: [], planITapes: [], planDelkart: [], planDM: [],
+  sheeting: [], mtn: [], coating: [], planITapes: [], planDelkart: [], planDM: [],
 };
 
 test('ledger balances, transfers and lot remaining', () => {
@@ -83,4 +83,33 @@ test('encryption round-trips with WebCrypto', async () => {
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: ub(enc.salt), iterations: enc.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub(enc.iv) }, key, ub(enc.ct));
   assert.equal(new TextDecoder().decode(pt), '{"ok":true}');
+});
+
+test('sheet stock comes from Sheeting_Log minus Convertor_Transfers, with MTN weight for unsheeted lots', () => {
+  const r3 = {
+    ...raw,
+    sheeting: [
+      { id: 's1', lot: 'M1 - X/1000x500', status: 'Sheeted ', sheetsActual: 1000, outActual: '2026-03-01', allocatedSku: ['legA'], mtn: ['n1'] },
+      { id: 's2', lot: 'M2 - X/1000x500', status: 'Sheeted ', sheetsActual: 600, outActual: '2026-03-01', allocatedSku: ['legA'], mtn: ['n1'] },
+      { id: 's3', lot: 'M3 - X/1000x500', status: 'Not Sheeted', inward: '2026-03-03', mtn: ['n2'] },
+    ],
+    mtn: [
+      { id: 'n1', name: 'M1 - X/1000', number: 'M1', date: '2026-02-20', kg: 300, sheetingLots: ['s1', 's2'] },
+      { id: 'n2', name: 'M3 - X/1000', number: 'M3', date: '2026-03-02', kg: 157.5, sheetingLots: ['s3'] },
+      { id: 'n3', name: 'M4 - X/1000', number: 'M4', date: '2026-03-03', kg: 100, sheetingLots: [] },
+    ],
+    transfers: [
+      { id: 't1', code: 'L1', lots: ['s1'], sheets: 250, convertor: 'Conv 1', date: '2026-03-01' },
+      { id: 't2', code: 'L2', lots: ['s1', 's2'], sheets: 1300, convertor: 'Conv 1', date: '2026-03-02' }, // shared by two lots
+    ],
+  };
+  const m = buildModel(r3, { today: TODAY });
+  const by = Object.fromEntries(m.sheetLots.map((l) => [l.lot.slice(0, 2), l]));
+  assert.equal(by.M1.remaining + by.M2.remaining, 50); // 1600 made - 1550 sent, never negative
+  assert.ok(by.M1.remaining >= 0 && by.M2.remaining >= 0);
+  assert.equal(Math.round(by.M3.expected), 1000); // 157.5 kg / (1000 x 500 x 315 gsm = 0.1575 kg per sheet)
+  assert.ok(by.M3.expectedFromMtn);
+  assert.equal(m.supply.filter((s) => s.stage === 'sheets').reduce((a, s) => a + s.units, 0), 50 * 4 * 0.97);
+  assert.ok(m.pool.some((x) => x.stage === 'reels_sheeter' && /M4/.test(x.ref))); // MTN with no sheeting row
+  assert.ok(!m.alerts.some((a) => /more than its linked/.test(a.message)));
 });
