@@ -174,7 +174,6 @@ function render() {
   renderPool();
   renderDemand();
   renderLots();
-  renderRecon();
   renderAlerts();
   renderHistory();
   if ($('promise-result').dataset.active) runPromise();
@@ -322,17 +321,6 @@ function renderLots() {
       <td class="n">${s.remaining < 0 ? `<span class="pill short">✕ ${n(s.remaining)}</span>` : (!s.made && s.expected) ? `<span class="pill muted">≈${n(s.expected)}${s.expectedFromMtn ? ' (from MTN weight)' : ''} due ${d(s.due)}</span>` : n(s.remaining)}</td><td>${d(s.sheetedOn)}${s.sheetedOn && daysBetween(s.sheetedOn, model.today) > model.params.agedSheetDays ? ` <span class="pill low">! ${daysBetween(s.sheetedOn, model.today)}d old</span>` : ''}</td>
       <td>${s.sku ? esc(skuName(s.sku)) : '<span class="pill muted">unassigned</span>'}</td></tr>`).join('')}</tbody>`
     : '<tr><td class="empty">Nothing waiting at the sheeter: every sheeted lot has gone to a convertor.</td></tr>';
-}
-
-function renderRecon() {
-  const rows = [...model.recon].sort((a, b) => (a.facilityType === 'Warehouse' ? -1 : 1) - (b.facilityType === 'Warehouse' ? -1 : 1) || a.facility.localeCompare(b.facility));
-  $('recon-table').innerHTML = rows.length ? `<thead><tr><th>Facility</th><th>SKU</th><th class="n">Ledger now</th><th>Last count</th><th class="n">Counted</th><th class="n">Ledger on count date</th><th class="n">Gap</th></tr></thead><tbody>${rows.map((r) => `<tr>
-      <td>${esc(r.facility)}</td><td><span class="dot" style="background:${skuColor(r.sku)}"></span> ${esc(skuName(r.sku))}</td><td class="n">${n(r.ledgerNow)}</td><td>${d(r.countDate)}</td>
-      <td class="n">${r.counted == null ? '—' : n(r.counted)}</td><td class="n">${r.ledgerAtCount == null ? '—' : n(r.ledgerAtCount)}</td>
-      <td class="n">${r.gap == null ? '<span class="pill muted">no count</span>' : r.flagged ? `<span class="pill short">✕ ${n(r.gap)}</span>` : `<span class="pill ok">✓ ${n(r.gap)}</span>`}</td></tr>`).join('')}</tbody>`
-    : '<tr><td class="empty">No FG movements or counts yet.</td></tr>';
-  $('logrecon-table').innerHTML = `<thead><tr><th>SKU</th><th class="n">Produced (Conversion_Log actuals)</th><th class="n">Dispatched (PO lines)</th><th class="n">Implied on hand</th><th class="n">FG ledger now</th><th class="n">Difference</th></tr></thead><tbody>${model.logRecon.map((r) => `<tr>
-      <td><span class="dot" style="background:${skuColor(r.sku)}"></span> ${esc(skuName(r.sku))}</td><td class="n">${n(r.produced)}</td><td class="n">${n(r.shipped)}</td><td class="n">${n(r.implied)}</td><td class="n">${n(r.ledgerNow)}</td><td class="n">${n(r.gap)}</td></tr>`).join('')}</tbody>`;
 }
 
 function renderAlerts() {

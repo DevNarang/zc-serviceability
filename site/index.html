@@ -32,7 +32,7 @@
       </div>
       <nav class="jump" aria-label="Sections">
         <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a>
-        <a href="#demand">Demand</a><a href="#lots">Lots</a><a href="#stock">Stock</a><a href="#health">Data health</a>
+        <a href="#demand">Demand</a><a href="#lots">Lots</a><a href="#health">Data health</a>
       </nav>
     </header>
 
@@ -115,16 +115,6 @@
         <h3>At the sheeter</h3>
         <p class="hint">Sheets made (Sheeting_Log) minus sheets sent (Convertor_Transfers). Lots not yet sheeted use the MTN reel weight.</p>
         <div class="scroll"><table id="sheet-table" class="data"></table></div>
-      </section>
-
-      <section id="stock" class="card">
-        <div class="card-head">
-          <h2>FG stock &amp; reconciliation</h2>
-          <p class="hint">Ledger = FG_Movements. Count = latest FG_Stock_Count. A gap above tolerance is flagged.</p>
-        </div>
-        <div class="scroll"><table id="recon-table" class="data"></table></div>
-        <h3>Cross-check against production logs</h3>
-        <div class="scroll"><table id="logrecon-table" class="data"></table></div>
       </section>
 
       <section id="health" class="card">
