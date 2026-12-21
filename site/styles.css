@@ -87,6 +87,10 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .inv-table .of { color: var(--ink-2); }
 .yield-lots td:last-child { white-space: normal; min-width: 190px; }
 .fc-grid td.fcell { min-width: 104px; }
+.fc-grid tr.cover td { border-top: 0; padding-top: 2px; }
+.fc-grid tr.cover .pill { font-size: 11px; font-weight: 600; }
+.fc-grid td.sub-label { font-size: 12px; color: var(--ink-2); padding-left: 22px; }
+.fc-grid tbody.fc-sku tr:first-child td { border-bottom: 0; }
 .fc-grid .fcell b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
 .fc-grid .meter { height: 4px; background: var(--grid); border-radius: 2px; margin: 5px 0 4px; overflow: hidden; }
 .fc-grid .meter span { display: block; height: 100%; border-radius: 2px; }

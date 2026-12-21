@@ -375,6 +375,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   const demand = [];
   const history = [];
   const poMonth = new Map();
+  const poDone = new Map(); // boxes already dispatched against POs, by SKU and month
   for (const r of T('pos')) {
     const sku = first(r.sku);
     if (!skuById.has(sku) || !r.po) continue;
@@ -384,6 +385,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     const done = dispatched ? qty : Math.min(qty, Math.max(num(r.dispatchedQty), ledger));
     const month = (r.requiredDate || r.poDate || today).slice(0, 7);
     poMonth.set(`${sku}|${month}`, (poMonth.get(`${sku}|${month}`) || 0) + qty);
+    if (done > 0) poDone.set(`${sku}|${month}`, (poDone.get(`${sku}|${month}`) || 0) + done);
     if (dispatched) {
       if (!r.dispatchDate) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}) is marked Dispatched but has no dispatch date.`);
       if (!(r.allocations || []).length) alert('warning', 'Dispatch', `PO ${r.po} (${skuById.get(sku).name}, ${fmt(qty)}) is Dispatched with no lot allocation — FG used is untraceable.`);
@@ -393,7 +395,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     const remaining = qty - done;
     if (remaining <= 0) continue;
     const date = r.requiredDate || addDays(r.poDate || today, P.poLeadDays);
-    demand.push({ type: 'po', po: r.po, sku, qty: remaining, ordered: qty, date, assumedDate: !r.requiredDate, city: r.city || null, poDate: r.poDate || null, overdue: date < today });
+    demand.push({ type: 'po', po: r.po, sku, qty: remaining, ordered: qty, date, month, assumedDate: !r.requiredDate, city: r.city || null, poDate: r.poDate || null, overdue: date < today });
   }
   const thisMonth = today.slice(0, 7);
   const fcGroups = new Map();
@@ -411,7 +413,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   for (const g of fcGroups.values()) {
     const gross = (g.Committed || 0) + (g.Likely || 0) + (g.Upside || 0);
     const onPo = Math.min(gross, poMonth.get(`${g.sku}|${g.month}`) || 0);
-    forecastGrid.push({ sku: g.sku, month: g.month, gross, onPo, open: gross - onPo, byConfidence: { Committed: g.Committed || 0, Likely: g.Likely || 0, Upside: g.Upside || 0 } });
+    forecastGrid.push({ sku: g.sku, month: g.month, gross, onPo, open: gross - onPo, dispatched: poDone.get(`${g.sku}|${g.month}`) || 0, byConfidence: { Committed: g.Committed || 0, Likely: g.Likely || 0, Upside: g.Upside || 0 } });
     let covered = poMonth.get(`${g.sku}|${g.month}`) || 0; // POs consume forecast, committed first
     for (const c of ['Committed', 'Likely', 'Upside']) {
       const net = Math.max(0, g[c] - covered);

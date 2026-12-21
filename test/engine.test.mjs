@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../scripts/model.mjs';
-import { computeBoard, promise, weekStarts, spreadMonth } from '../site/engine.js';
+import { computeBoard, promise, weekStarts, spreadMonth, forecastCover } from '../site/engine.js';
 import { encrypt } from '../scripts/build.mjs';
 
 const TODAY = '2026-03-04'; // a Wednesday
@@ -72,6 +72,16 @@ test('forecast is netted by POs in the same month and spread over remaining week
   const full = buildModel({ ...raw, forecast: [{ id: 'f2', month: '2026-03-01', sku: ['skuA'], qty: 1000, confidence: 'Committed' }] }, { today: TODAY });
   assert.equal(full.forecastGrid[0].open, 0); // fully on PO: no demand line, but still in the grid
   assert.ok(!full.demand.some((d) => d.type === 'forecast'));
+  // Cover: 2,000 boxes forecast for March, supply on hand + in conversion = 2,000.
+  const firm = { minConf: 0.9 };
+  const cov = forecastCover(m, firm).cells.get('skuA|2026-03');
+  assert.equal(cov.need, 2000);
+  assert.equal(Math.round(cov.covered), 2000);
+  assert.equal(Math.round(cov.short), 0);
+  const big = buildModel({ ...raw, forecast: [{ id: 'f3', month: '2026-03-01', sku: ['skuA'], qty: 2600, confidence: 'Likely' }] }, { today: TODAY });
+  assert.equal(Math.round(forecastCover(big, firm).cells.get('skuA|2026-03').short), 600);
+  // Fewer forecast boxes than POs: the open POs are what has to be served.
+  assert.equal(forecastCover(full, firm).cells.get('skuA|2026-03').need, 1500);
   const parts = spreadMonth('2026-03', TODAY, weekStarts(TODAY, 12));
   assert.ok(Math.abs(parts.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
 });

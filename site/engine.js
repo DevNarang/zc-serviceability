@@ -127,6 +127,50 @@ export function spreadMonth(month, today, weeks) {
   return [...parts].map(([w, share]) => ({ w, share }));
 }
 
+// ---------- forecast cover ----------
+// Assume every month's forecast turns into orders. Per SKU and month, how much of what is
+// still to ship is already covered by stock and lots in process (supply at or above
+// opts.minConf). Supply is used up in order of readiness, month by month, with open POs
+// counted inside their month. Overdue POs and past months fall into the current month.
+export function forecastCover(model, opts) {
+  const thisMonth = model.today.slice(0, 7);
+  const out = { cells: new Map(), spare: new Map() };
+  for (const sku of model.skus) {
+    const buckets = new Map();
+    const at = (m) => {
+      const k = !m || m < thisMonth ? thisMonth : m;
+      if (!buckets.has(k)) buckets.set(k, { month: k, gross: 0, dispatched: 0, openPo: 0 });
+      return buckets.get(k);
+    };
+    for (const g of model.forecastGrid || []) if (g.sku === sku.id) { const x = at(g.month); x.gross += g.gross; x.dispatched += g.dispatched || 0; }
+    for (const d of model.demand) if (d.type === 'po' && d.sku === sku.id) at(d.month || d.date.slice(0, 7)).openPo += d.qty;
+    const items = model.supply
+      .filter((it) => it.sku === sku.id && it.conf >= opts.minConf && it.units > 0)
+      .sort((a, b) => (a.ready < b.ready ? -1 : a.ready > b.ready ? 1 : STAGE_INDEX[a.stage] - STAGE_INDEX[b.stage]))
+      .map((it) => ({ stage: it.stage, ready: it.ready, left: it.units }));
+    let i = 0;
+    for (const m of [...buckets.keys()].sort()) {
+      const x = buckets.get(m);
+      x.need = Math.max(x.gross - x.dispatched, x.openPo, 0);
+      x.covered = 0; x.late = 0; x.byStage = {};
+      let want = x.need;
+      while (want > 0.5 && i < items.length) {
+        const it = items[i];
+        const take = Math.min(want, it.left);
+        x.covered += take;
+        x.byStage[it.stage] = (x.byStage[it.stage] || 0) + take;
+        if (it.ready > `${m}-31`) x.late += take;
+        want -= take; it.left -= take;
+        if (it.left <= 0.5) i++;
+      }
+      x.short = Math.max(0, x.need - x.covered);
+      out.cells.set(`${sku.id}|${m}`, x);
+    }
+    out.spare.set(sku.id, items.reduce((a, it) => a + Math.max(0, it.left), 0));
+  }
+  return out;
+}
+
 // ---------- order promise ----------
 // order: { sku, qty, date }. Returns status, qty by date, earliest full date, the confidence needed.
 export function promise(model, opts, order) {

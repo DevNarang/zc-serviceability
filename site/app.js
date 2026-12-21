@@ -1,4 +1,4 @@
-import { STAGES, STAGE_INDEX, CONFIDENCE_LEVELS, computeBoard, promise, unitsPerKg, addDays, daysBetween } from './engine.js';
+import { STAGES, STAGE_INDEX, CONFIDENCE_LEVELS, computeBoard, promise, forecastCover, unitsPerKg, addDays, daysBetween } from './engine.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -309,14 +309,57 @@ function renderForecastGrid() {
       <div class="meter" role="img" aria-label="${Math.round(share * 100)}% of forecast on POs"><span style="width:${share * 100}%;background:${color}"></span></div>
       <span class="of">of ${c(g.gross)}${g.onPo > 0 && g.open > 0 ? ` · ${Math.round(share * 100)}% on PO` : ''}${conf ? ` · ${esc(conf)}` : ''}</span></td>`;
   };
-  $('fc-hint').textContent = `Boxes forecast that are not on a PO yet, by month. The bar shows how much of each month's forecast is already on POs.${onlyCommitted ? ' All forecast lines are Committed.' : ' Upside is counted on the board only when "Include Upside forecast" is ticked.'}`;
+  // Second line per SKU: if all of the forecast turns into orders, how much of what is
+  // still to ship is covered by stock and lots in process (the "Count supply" setting).
+  const cover = forecastCover(model, { minConf: state.minConf });
+  const level = CONFIDENCE_LEVELS.find((l) => l.value === state.minConf)?.label.split(' — ')[1] || 'stock and lots in process';
+  const coverOf = (skuIds, ms) => {
+    const t = { gross: 0, dispatched: 0, openPo: 0, need: 0, covered: 0, late: 0, short: 0, byStage: {} };
+    for (const id of skuIds) for (const m of ms) {
+      const x = cover.cells.get(`${id}|${m}`);
+      if (!x) continue;
+      for (const k of ['gross', 'dispatched', 'openPo', 'need', 'covered', 'late', 'short']) t[k] += x[k];
+      for (const [st, q] of Object.entries(x.byStage)) t.byStage[st] = (t.byStage[st] || 0) + q;
+    }
+    return t;
+  };
+  const coverCell = (x, title, color, spare) => {
+    if (!x.need && !x.dispatched) return '<td class="n fcell"><span class="of">—</span></td>';
+    const total = x.dispatched + x.need;
+    const share = total ? (x.dispatched + x.covered) / total : 1;
+    const head = x.short > 0.5 ? `<span class="pill short">✕ short ${n(x.short)}</span>`
+      : x.late > 0.5 ? `<span class="pill low">! ${n(x.late)} ready late</span>`
+      : !x.need ? '<span class="pill ok">✓ all shipped</span>'
+      : '<span class="pill ok">✓ covered</span>';
+    const tip = `<b>${esc(title)}</b>` + tipRows([
+      ['Forecast (all assumed ordered)', n(x.gross)],
+      ...(x.dispatched ? [['Already dispatched', n(x.dispatched)]] : []),
+      ...(x.openPo ? [['Open POs', n(x.openPo)]] : []),
+      ['Still to ship', n(x.need)],
+      ...STAGES.filter((st) => x.byStage[st.key] > 0.5).map((st) => [`Covered by ${st.label.toLowerCase()}`, n(x.byStage[st.key])]),
+      ...(x.late > 0.5 ? [['…of which ready after the month ends', n(x.late)]] : []),
+      ['Not covered yet', n(x.short)],
+      ...(spare != null ? [['Left over after all months', n(spare)]] : [])]);
+    return `<td class="n fcell" data-tip="${esc(tip)}">
+      <b>${head}</b>
+      <div class="meter" role="img" aria-label="${Math.round(share * 100)}% covered"><span style="width:${Math.min(1, share) * 100}%;background:${color}"></span></div>
+      <span class="of">${x.need ? `${Math.round((x.covered / x.need) * 100)}% covered · ${c(x.covered)} of ${c(x.need)}` : 'nothing left to ship'}${x.dispatched ? ` · ${c(x.dispatched)} sent` : ''}</span></td>`;
+  };
+  const allIds = skus.map((s) => s.id);
+  const spareOf = (ids) => ids.reduce((a, id) => a + (cover.spare.get(id) || 0), 0);
+  $('fc-hint').textContent = `For each SKU, the first line is forecast not on a PO yet; its bar shows how much of the month's forecast is already on POs. The second line assumes the whole forecast turns into orders and shows how much of what is still to ship is already covered by ${level} (change this with "Count supply that is" at the top). Stock is used for the earliest month first; open POs are counted inside their month.${onlyCommitted ? ' All forecast lines are Committed.' : ''}`;
   const totalColor = 'var(--ink-2)';
+  const coverLabel = '<td class="sub-label">↳ covered by stock + lots</td>';
   $('fc-table').innerHTML = `<thead><tr><th>SKU</th>${months.map((m) => `<th class="n">${esc(monthLabel(m))}</th>`).join('')}<th class="n">Total</th></tr></thead>
-    <tbody>${skus.map((s) => `<tr><td><span class="dot" style="background:${skuColor(s.id)}"></span> ${esc(s.name)}</td>
+    ${skus.map((s) => `<tbody class="fc-sku"><tr><td><span class="dot" style="background:${skuColor(s.id)}"></span> ${esc(s.name)}</td>
       ${months.map((m) => cell(at(s.id, m), `${s.name} · ${monthLabel(m)}`, skuColor(s.id))).join('')}
-      ${cell(sum(grid.filter((g) => g.sku === s.id)), `${s.name} · all months`, skuColor(s.id))}</tr>`).join('')}</tbody>
+      ${cell(sum(grid.filter((g) => g.sku === s.id)), `${s.name} · all months`, skuColor(s.id))}</tr>
+      <tr class="cover">${coverLabel}${months.map((m) => coverCell(coverOf([s.id], [m]), `${s.name} · ${monthLabel(m)} · cover`, skuColor(s.id))).join('')}
+      ${coverCell(coverOf([s.id], months), `${s.name} · all months · cover`, skuColor(s.id), spareOf([s.id]))}</tr></tbody>`).join('')}
     <tfoot><tr><td>All SKUs</td>${months.map((m) => cell(sum(grid.filter((g) => g.month === m)), `All SKUs · ${monthLabel(m)}`, totalColor)).join('')}
-      ${cell(sum(grid), 'All SKUs · all months', totalColor)}</tr></tfoot>`;
+      ${cell(sum(grid), 'All SKUs · all months', totalColor)}</tr>
+      <tr class="cover">${coverLabel}${months.map((m) => coverCell(coverOf(allIds, [m]), `All SKUs · ${monthLabel(m)} · cover`, totalColor)).join('')}
+      ${coverCell(coverOf(allIds, months), 'All SKUs · all months · cover', totalColor, spareOf(allIds))}</tr></tfoot>`;
 }
 
 function renderLots() {
