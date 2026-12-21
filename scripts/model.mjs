@@ -343,7 +343,11 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     g[f.confidence || 'Likely'] = (g[f.confidence || 'Likely'] || 0) + num(f.qty);
     fcGroups.set(k, g);
   }
+  const forecastGrid = [];
   for (const g of fcGroups.values()) {
+    const gross = (g.Committed || 0) + (g.Likely || 0) + (g.Upside || 0);
+    const onPo = Math.min(gross, poMonth.get(`${g.sku}|${g.month}`) || 0);
+    forecastGrid.push({ sku: g.sku, month: g.month, gross, onPo, open: gross - onPo, byConfidence: { Committed: g.Committed || 0, Likely: g.Likely || 0, Upside: g.Upside || 0 } });
     let covered = poMonth.get(`${g.sku}|${g.month}`) || 0; // POs consume forecast, committed first
     for (const c of ['Committed', 'Likely', 'Upside']) {
       const net = Math.max(0, g[c] - covered);
@@ -397,6 +401,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   return {
     version: 1, generatedAt, today, params: P,
     facilities: facilities.map(({ id, name, type, city, wastage, leadDays, transitIn }) => ({ id, name, type, city, wastage, leadDays, transitIn })),
-    skus, supply, pool, demand, lots, sheetLots, reels, fgStock, recon, logRecon, history, alerts,
+    skus, supply, pool, demand, forecastGrid, lots, sheetLots, reels, fgStock, recon, logRecon, history, alerts,
   };
 }

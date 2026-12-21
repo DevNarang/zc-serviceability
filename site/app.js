@@ -268,10 +268,46 @@ function renderDemand() {
       <td>${esc(p.po)}</td><td><span class="dot" style="background:${skuColor(p.sku)}"></span> ${esc(skuName(p.sku))}</td><td class="n">${n(p.qty)}</td>
       <td>${d(p.date)} ${p.overdue ? '<span class="pill short">✕ overdue</span>' : ''}${p.assumedDate ? ' <span class="pill muted">assumed</span>' : ''}</td><td>${esc(p.city || '—')}</td></tr>`).join('')}</tbody>`
     : '<tr><td class="empty">No open PO lines. Sales logs new POs through the "New Customer PO" form.</td></tr>';
-  const fc = model.demand.filter((x) => x.type === 'forecast').sort((a, b) => (a.month < b.month ? -1 : 1));
-  $('fc-table').innerHTML = fc.length ? `<thead><tr><th>Month</th><th>SKU</th><th>Confidence</th><th class="n">Forecast</th><th class="n">Not yet on PO</th></tr></thead><tbody>${fc.map((f) => `<tr>
-      <td>${esc(f.month)}</td><td><span class="dot" style="background:${skuColor(f.sku)}"></span> ${esc(skuName(f.sku))}</td><td>${esc(f.confidence)}</td><td class="n">${n(f.gross)}</td><td class="n">${n(f.qty)}</td></tr>`).join('')}</tbody>`
-    : '<tr><td class="empty">No forecast entered. Sales adds it through the "Sales Forecast" form.</td></tr>';
+  renderForecastGrid();
+}
+
+// Forecast as an SKU x month grid: the big number is what still has to arrive as POs;
+// the bar shows how much of that month's forecast is already on POs.
+function renderForecastGrid() {
+  const grid = model.forecastGrid || [];
+  if (!grid.length) {
+    $('fc-hint').textContent = '';
+    $('fc-table').innerHTML = '<tr><td class="empty">No forecast entered. Sales adds it through the "Sales Forecast" form.</td></tr>';
+    return;
+  }
+  const months = [...new Set(grid.map((g) => g.month))].sort();
+  const skus = model.skus.filter((s) => grid.some((g) => g.sku === s.id));
+  const at = (sku, m) => grid.find((g) => g.sku === sku && g.month === m);
+  const monthLabel = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const sum = (rows) => rows.reduce((a, g) => ({ gross: a.gross + g.gross, onPo: a.onPo + g.onPo, open: a.open + g.open,
+    byConfidence: Object.fromEntries(['Committed', 'Likely', 'Upside'].map((k) => [k, a.byConfidence[k] + g.byConfidence[k]])) }),
+    { gross: 0, onPo: 0, open: 0, byConfidence: { Committed: 0, Likely: 0, Upside: 0 } });
+  const onlyCommitted = grid.every((g) => g.byConfidence.Likely === 0 && g.byConfidence.Upside === 0);
+  const cell = (g, title, color) => {
+    if (!g || !g.gross) return '<td class="n fcell"><span class="of">—</span></td>';
+    const share = g.onPo / g.gross;
+    const conf = ['Likely', 'Upside'].filter((k) => g.byConfidence[k] > 0).map((k) => `incl. ${c(g.byConfidence[k])} ${k}`).join(', ');
+    const tip = `<b>${esc(title)}</b>` + tipRows([
+      ...['Committed', 'Likely', 'Upside'].filter((k) => g.byConfidence[k] > 0).map((k) => [`Forecast (${k})`, n(g.byConfidence[k])]),
+      ['Already on POs', n(g.onPo)], ['Not yet on PO', n(g.open)]]);
+    return `<td class="n fcell" data-tip="${esc(tip)}">
+      <b>${g.open > 0 ? n(g.open) : '<span class="pill ok">✓ all on PO</span>'}</b>
+      <div class="meter" role="img" aria-label="${Math.round(share * 100)}% of forecast on POs"><span style="width:${share * 100}%;background:${color}"></span></div>
+      <span class="of">of ${c(g.gross)}${g.onPo > 0 && g.open > 0 ? ` · ${Math.round(share * 100)}% on PO` : ''}${conf ? ` · ${esc(conf)}` : ''}</span></td>`;
+  };
+  $('fc-hint').textContent = `Boxes forecast that are not on a PO yet, by month. The bar shows how much of each month's forecast is already on POs.${onlyCommitted ? ' All forecast lines are Committed.' : ' Upside is counted on the board only when "Include Upside forecast" is ticked.'}`;
+  const totalColor = 'var(--ink-2)';
+  $('fc-table').innerHTML = `<thead><tr><th>SKU</th>${months.map((m) => `<th class="n">${esc(monthLabel(m))}</th>`).join('')}<th class="n">Total</th></tr></thead>
+    <tbody>${skus.map((s) => `<tr><td><span class="dot" style="background:${skuColor(s.id)}"></span> ${esc(s.name)}</td>
+      ${months.map((m) => cell(at(s.id, m), `${s.name} · ${monthLabel(m)}`, skuColor(s.id))).join('')}
+      ${cell(sum(grid.filter((g) => g.sku === s.id)), `${s.name} · all months`, skuColor(s.id))}</tr>`).join('')}</tbody>
+    <tfoot><tr><td>All SKUs</td>${months.map((m) => cell(sum(grid.filter((g) => g.month === m)), `All SKUs · ${monthLabel(m)}`, totalColor)).join('')}
+      ${cell(sum(grid), 'All SKUs · all months', totalColor)}</tr></tfoot>`;
 }
 
 function renderLots() {

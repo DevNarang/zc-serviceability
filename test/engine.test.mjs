@@ -71,6 +71,10 @@ test('forecast is netted by POs in the same month and spread over remaining week
   const m = buildModel(r2, { today: TODAY });
   const f = m.demand.find((d) => d.type === 'forecast');
   assert.equal(f.qty, 500); // 2000 - 1500 on PO this month
+  assert.deepEqual(m.forecastGrid.map(({ gross, onPo, open }) => ({ gross, onPo, open })), [{ gross: 2000, onPo: 1500, open: 500 }]);
+  const full = buildModel({ ...raw, forecast: [{ id: 'f2', month: '2026-03-01', sku: ['skuA'], qty: 1000, confidence: 'Committed' }] }, { today: TODAY });
+  assert.equal(full.forecastGrid[0].open, 0); // fully on PO: no demand line, but still in the grid
+  assert.ok(!full.demand.some((d) => d.type === 'forecast'));
   const parts = spreadMonth('2026-03', TODAY, weekStarts(TODAY, 12));
   assert.ok(Math.abs(parts.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
 });

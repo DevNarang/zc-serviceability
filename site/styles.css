@@ -66,6 +66,13 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .data th, .data td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 .data th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
 .data td.n, .data th.n { text-align: right; }
+.fc-grid td { vertical-align: top; }
+.fc-grid td.fcell { min-width: 104px; }
+.fc-grid .fcell b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+.fc-grid .meter { height: 4px; background: var(--grid); border-radius: 2px; margin: 5px 0 4px; overflow: hidden; }
+.fc-grid .meter span { display: block; height: 100%; border-radius: 2px; }
+.fc-grid .of { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.fc-grid tfoot td { border-top: 1px solid var(--axis); border-bottom: 0; font-weight: 600; }
 .data tr:last-child td { border-bottom: 0; }
 .empty { color: var(--ink-2); padding: 10px 0; }
 

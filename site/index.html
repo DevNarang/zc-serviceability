@@ -101,10 +101,11 @@
 
       <section id="demand" class="card">
         <div class="card-head"><h2>Open demand</h2></div>
-        <div class="two">
-          <div><h3>Open PO lines</h3><div class="scroll"><table id="po-table" class="data"></table></div></div>
-          <div><h3>Forecast not yet covered by POs</h3><div class="scroll"><table id="fc-table" class="data"></table></div></div>
-        </div>
+        <h3>Forecast not yet covered by POs</h3>
+        <p class="hint" id="fc-hint"></p>
+        <div class="scroll"><table id="fc-table" class="data fc-grid"></table></div>
+        <h3>Open PO lines</h3>
+        <div class="scroll"><table id="po-table" class="data"></table></div>
       </section>
 
       <section id="lots" class="card">
