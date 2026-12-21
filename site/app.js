@@ -372,12 +372,15 @@ function renderInventory() {
   if (!shown.length) {
     $('inv-table').innerHTML = '<tr><td class="empty">No finished boxes on hand anywhere, according to the FG_Movements ledger.</td></tr>';
     $('inv-note').textContent = '';
+    $('inv-summary').textContent = 'No boxes on hand';
     return;
   }
   const colTotal = (sku) => shown.reduce((a, f) => a + (f.cells.get(sku.id)?.qty || 0), 0);
   $('inv-table').innerHTML = `<thead><tr><th>Location</th><th>Type</th>${skus.map((s) => `<th class="n"><span class="dot" style="background:${skuColor(s.id)}"></span> ${esc(s.name)}</th>`).join('')}<th class="n">Total</th><th>Last movement</th></tr></thead>
     <tbody>${shown.map((f) => `<tr><td>${esc(f.name)}</td><td><span class="pill muted">${esc(f.type || '—')}</span></td>${skus.map((s) => cell(f, s)).join('')}<td class="n"><b>${n(total(f))}</b></td><td>${d(f.last)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td colspan="2">All locations</td>${skus.map((s) => `<td class="n">${n(colTotal(s))}</td>`).join('')}<td class="n">${n(skus.reduce((a, s) => a + colTotal(s), 0))}</td><td></td></tr></tfoot>`;
+  const allBoxes = shown.reduce((a, f) => a + total(f), 0);
+  $('inv-summary').textContent = `${n(allBoxes)} boxes at ${shown.length} location${shown.length > 1 ? 's' : ''} · ${skus.map((s) => `${s.name} ${n(colTotal(s))}`).join(' · ')}`;
   $('inv-note').textContent = empty ? `${empty} other location${empty > 1 ? 's' : ''} in the ledger hold${empty > 1 ? '' : 's'} no boxes right now.` : '';
 }
 

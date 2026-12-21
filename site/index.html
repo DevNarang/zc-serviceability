@@ -31,7 +31,7 @@
         </div>
       </div>
       <nav class="jump" aria-label="Sections">
-        <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a><a href="#lots">Lots</a><a href="#inventory">Inventory</a>
+        <a href="#inventory">Inventory</a><a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a><a href="#lots">Lots</a>
         <a href="#demand">Demand</a><a href="#history">History</a><a href="#health">Data health</a><a href="#assumptions">Assumptions</a>
       </nav>
     </header>
@@ -63,6 +63,15 @@
 
     <main>
       <section id="kpis" class="kpis" aria-label="Headline"></section>
+
+      <section id="inventory" class="card">
+        <details class="fold">
+          <summary><h2>FG inventory by location</h2><span id="inv-summary" class="sub"></span></summary>
+          <p class="hint">Finished boxes sitting at the warehouse and at each convertor, from the FG_Movements ledger. Hover over a number to see which lots it is made of.</p>
+          <div class="scroll"><table id="inv-table" class="data inv-table"></table></div>
+          <p class="hint" id="inv-note"></p>
+        </details>
+      </section>
 
       <section id="board" class="card">
         <div class="card-head">
@@ -106,15 +115,6 @@
         <h3>At the sheeter</h3>
         <p class="hint">Sheets made (Sheeting_Log) minus sheets sent (Convertor_Transfers). Lots not yet sheeted use the MTN reel weight.</p>
         <div class="scroll"><table id="sheet-table" class="data"></table></div>
-      </section>
-
-      <section id="inventory" class="card">
-        <div class="card-head">
-          <h2>FG inventory by location</h2>
-          <p class="hint">Finished boxes sitting at the warehouse and at each convertor, from the FG_Movements ledger. Hover over a number to see which lots it is made of.</p>
-        </div>
-        <div class="scroll"><table id="inv-table" class="data inv-table"></table></div>
-        <p class="hint" id="inv-note"></p>
       </section>
 
       <section id="demand" class="card">
