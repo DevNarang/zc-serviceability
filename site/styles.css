@@ -42,6 +42,12 @@ button { background: var(--accent); color: #fff; border: 0; cursor: pointer; fon
 main { max-width: 1400px; margin: 0 auto; padding: 16px 24px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
 .card-head { margin-bottom: 12px; }
+.fold > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--ink-2); display: inline-block; width: 12px; transition: transform 0.15s; }
+.fold[open] > summary::before { transform: rotate(90deg); }
+.fold > summary .sub { margin: 0; }
+.fold[open] > summary { margin-bottom: 8px; }
 .scroll { overflow-x: auto; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }
 

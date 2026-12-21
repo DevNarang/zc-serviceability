@@ -32,7 +32,7 @@
       </div>
       <nav class="jump" aria-label="Sections">
         <a href="#board">Availability</a><a href="#promise">Promise check</a><a href="#pipeline">Pipeline</a>
-        <a href="#demand">Demand</a><a href="#lots">Lots</a><a href="#health">Data health</a>
+        <a href="#demand">Demand</a><a href="#history">History</a><a href="#lots">Lots</a><a href="#health">Data health</a><a href="#assumptions">Assumptions</a>
       </nav>
     </header>
 
@@ -108,6 +108,11 @@
         <div class="scroll"><table id="po-table" class="data"></table></div>
       </section>
 
+      <section id="history" class="card">
+        <div class="card-head"><h2>Service history</h2><p class="hint">Days from PO date to dispatch, for dispatched PO lines.</p></div>
+        <div class="scroll"><table id="hist-table" class="data"></table></div>
+      </section>
+
       <section id="lots" class="card">
         <div class="card-head"><h2>Lots in flight</h2></div>
         <h3>At convertors</h3>
@@ -118,22 +123,21 @@
       </section>
 
       <section id="health" class="card">
-        <div class="card-head">
-          <h2>Data health</h2>
+        <details class="fold">
+          <summary><h2>Data health</h2><span id="health-count" class="sub"></span></summary>
           <p class="hint">Problems in the Airtable data that make this page less reliable. Fixing them is the fastest way to better promises.</p>
-        </div>
-        <ul id="alerts" class="alerts"></ul>
-      </section>
-
-      <section id="history" class="card">
-        <div class="card-head"><h2>Service history</h2><p class="hint">Days from PO date to dispatch, dispatched lines.</p></div>
-        <div class="scroll"><table id="hist-table" class="data"></table></div>
+          <ul id="alerts" class="alerts"></ul>
+        </details>
       </section>
 
       <section id="assumptions" class="card">
-        <div class="card-head"><h2>Assumptions</h2><p class="hint">Used where Airtable has no value. Change them in <code>scripts/config.mjs</code> or fill the Facilities table.</p></div>
-        <div class="scroll"><table id="param-table" class="data"></table></div>
+        <details class="fold">
+          <summary><h2>Assumptions</h2><span class="sub">Lead times, wastage and other defaults</span></summary>
+          <p class="hint">Used where Airtable has no value. Change them in <code>scripts/config.mjs</code> or fill the Facilities table.</p>
+          <div class="scroll"><table id="param-table" class="data"></table></div>
+        </details>
       </section>
+
     </main>
     <footer class="foot">Built from Airtable (Production_ZC, Forward Projection). Read-only — update data through the Airtable forms.</footer>
   </div>

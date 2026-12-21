@@ -133,6 +133,15 @@ async function startRefresh() {
   }
 }
 
+// Links to a folded section (menu, cards) open it.
+function wireFolds() {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    const sec = a && document.getElementById(a.getAttribute('href').slice(1));
+    sec?.querySelector?.('details.fold')?.setAttribute('open', '');
+  });
+}
+
 function wireRefresh() {
   showForget();
   $('refresh-btn').addEventListener('click', startRefresh);
@@ -326,6 +335,8 @@ function renderLots() {
 function renderAlerts() {
   $('alerts').innerHTML = model.alerts.length ? model.alerts.map((a) => `<li><span class="sev ${a.severity}">${SEV[a.severity]}</span><span class="area">${esc(a.area)}</span><span>${esc(a.message)}</span></li>`).join('')
     : '<li><span class="sev info">✓ Clean</span><span></span><span>No data issues found.</span></li>';
+  const counts = ['critical', 'serious', 'warning', 'info'].map((k) => [k, model.alerts.filter((a) => a.severity === k).length]).filter(([, v]) => v);
+  $('health-count').textContent = counts.length ? counts.map(([k, v]) => `${SEV[k].split(' ')[0]} ${v} ${k}`).join(' · ') : '✓ No data issues';
 }
 
 function renderHistory() {
@@ -387,6 +398,7 @@ function init() {
   $('opt-pool').addEventListener('change', (e) => { state.usePool = e.target.checked; render(); });
   $('promise-form').addEventListener('submit', (e) => { e.preventDefault(); runPromise(); });
   wireRefresh();
+  wireFolds();
   renderParams();
   render();
   $('app').hidden = false;
