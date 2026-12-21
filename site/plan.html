@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Production Plan</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="gate" class="gate" hidden>
+    <form id="gate-form" class="gate-card">
+      <h1>Sales Serviceability</h1>
+      <p>This dashboard is protected. Enter the passphrase you were given.</p>
+      <label for="gate-pass">Passphrase</label>
+      <input id="gate-pass" type="password" autocomplete="current-password" required>
+      <button type="submit">Open dashboard</button>
+      <p id="gate-error" class="gate-error" role="alert"></p>
+    </form>
+  </div>
+
+
+  <div id="app" hidden>
+    <header class="top">
+      <div>
+        <nav class="pages" aria-label="Pages"><a href="./">Serviceability</a><a href="plan.html" aria-current="page">Production plan</a></nav>
+        <h1>Production Plan</h1>
+        <p class="sub" id="asof"></p>
+        <div class="refresh">
+          <button type="button" id="refresh-btn" class="secondary">↻ Refresh now</button>
+          <span id="refresh-status" class="sub" role="status" aria-live="polite"></span>
+          <button type="button" id="refresh-forget" class="link" hidden>Forget saved token</button>
+        </div>
+      </div>
+      <nav class="jump" aria-label="Sections">
+        <a href="#gap">Plan vs demand</a><a href="#suggest">What to plan</a><a href="#batches">Planned batches</a><a href="#actual">Plan vs actual</a><a href="#how">How it is counted</a>
+      </nav>
+    </header>
+
+    <section id="refresh-setup" class="card refresh-setup" aria-label="Set up one-click refresh" hidden>
+      <h2>Set up one-click refresh</h2>
+      <p class="sub">The button starts the "Refresh dashboard" job on GitHub, which reads Airtable again and republishes this page. To do that it needs a GitHub token saved in this browser. The token is sent only to GitHub.</p>
+      <ol>
+        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a fine-grained token</a>. Repository access: <b>Only select repositories → zc-serviceability</b>. Permissions: <b>Actions → Read and write</b>. Nothing else.</li>
+        <li>Paste it here:
+          <form id="token-form" class="token-form">
+            <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token" required>
+            <button type="submit">Save and refresh</button>
+          </form>
+          <p id="token-error" class="gate-error" role="alert"></p>
+        </li>
+      </ol>
+      <p class="sub">No token? <a href="https://github.com/DevNarang/zc-serviceability/actions/workflows/refresh.yml" target="_blank" rel="noopener">Run the job on GitHub</a> (Run workflow → Run workflow), then reload this page in about 2 minutes. <button type="button" id="refresh-close" class="link">Close</button></p>
+    </section>
+
+
+    <section class="controls" aria-label="Scenario">
+      <label class="chk"><input type="checkbox" id="opt-fc" checked> Plan for forecast as well as open POs</label>
+      <label class="chk"><input type="checkbox" id="opt-fc-upside"> incl. upside</label>
+    </section>
+
+    <main>
+      <div id="plan-banner" class="banner" role="status" hidden></div>
+
+      <section id="kpis" class="kpis" aria-label="Headline"></section>
+
+      <section id="gap" class="card">
+        <div class="card-head">
+          <h2>Plan vs demand</h2>
+          <p class="hint">Boxes left at the end of each week, first counting only what is already in the pipeline, then adding the planned batches. "Still to plan" is the extra production needed that week to stay at or above safety stock. Red means short; amber means below safety stock.</p>
+        </div>
+        <div class="scroll"><table id="gap-table" class="board plan-board"></table></div>
+        <div class="legend" id="gap-legend"></div>
+        <p class="hint" id="gap-pool"></p>
+      </section>
+
+      <section id="suggest" class="card">
+        <div class="card-head">
+          <h2>What still needs planning</h2>
+          <p class="hint" id="suggest-hint"></p>
+        </div>
+        <div class="scroll"><table id="suggest-table" class="data"></table></div>
+        <p class="hint" id="suggest-later"></p>
+      </section>
+
+      <section id="batches" class="card">
+        <div class="card-head">
+          <h2>Planned batches</h2>
+          <p class="hint">Batches in the Production Plan that have not been handed over to a real lot yet. Each counts as planned supply until its MTN number is entered.</p>
+        </div>
+        <div class="scroll"><table id="batch-table" class="data"></table></div>
+      </section>
+
+      <section id="actual" class="card">
+        <div class="card-head">
+          <h2>Plan vs actual</h2>
+          <p class="hint">Batches that have an MTN number, traced through MTN_Log, Sheeting_Log and Conversion_Log to what they have become so far.</p>
+        </div>
+        <div class="scroll"><table id="actual-table" class="data"></table></div>
+      </section>
+
+      <section id="how" class="card">
+        <details class="fold">
+          <summary><h2>How it is counted</h2><span class="sub">The rules behind this page</span></summary>
+          <ul id="how-list" class="how"></ul>
+        </details>
+      </section>
+    </main>
+    <footer class="foot">Built from Airtable (Production Plan, Production_ZC). Read-only: add or change batches in the Production Plan base.</footer>
+  </div>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script type="module" src="plan.js"></script>
+</body>
+</html>

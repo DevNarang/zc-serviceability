@@ -1,7 +1,7 @@
 // Turns raw Airtable rows into the serviceability model: supply items (FG-equivalent,
 // dated, with confidence), the flexible pool (unassigned paper in kg), demand, lots in
-// flight and data-health alerts.
-import { addDays, daysBetween, parseSize, kgPerSheet } from '../site/engine.js';
+// flight, the production plan and data-health alerts.
+import { addDays, daysBetween, maxISO, parseSize, kgPerSheet } from '../site/engine.js';
 import { DEFAULTS, TABLES } from './config.mjs';
 
 const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -324,6 +324,119 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     });
   }
 
+  // ---------- production plan (Production Plan base) ----------
+  // One row per batch the planner intends to run. A batch counts as planned supply until it
+  // has an MTN number; from then on the real lot (MTN -> sheeting -> conversion) is counted
+  // instead, and the row is only used to compare plan with actual.
+  const unavailable = new Set(raw._unavailable || []);
+  const planUnreadable = unavailable.has('prodPlan') || unavailable.has('planSkus');
+  const planSkuCode = new Map(T('planSkus').map((s) => [s.id, s.code]));
+  const skuByCode = new Map(skus.map((s) => [norm(s.code), s]));
+  for (const s of T('planSkus')) {
+    const hit = skuByCode.get(norm(s.code));
+    if (hit && num(s.boxesPerMt) > 0) hit.boxesPerMt = num(s.boxesPerMt);
+  }
+  const coaterKey = (name) => norm(facByName.get(norm(name))?.name || name);
+  // "MT/26-27/126", "126" or "126, 127" typed in the plan -> the MTN_Log rows they mean.
+  const mtnByNumber = (text) => {
+    const tokens = String(text || '').split(/[,;&\n]|\band\b/i).map(lotKey).filter(Boolean);
+    return T('mtn').filter((m) => { const a = lotKey(m.number); return a && tokens.some((b) => a === b || (/^\d+$/.test(b) && a.endsWith(`/${b}`))); });
+  };
+  // What a handed-over batch has become so far, traced MTN -> sheeting lots -> conversion lots.
+  const planActual = (row, mtns) => {
+    const ids = new Set(mtns.map((m) => m.id));
+    const sheetIds = new Set(sheetRows.filter((s) => (s.mtn || []).some((id) => ids.has(id)) || mtns.some((m) => (m.sheetingLots || []).includes(s.id))).map((s) => s.id));
+    const sheetsMade = [...sheetIds].reduce((a, id) => a + flow.get(id).made, 0);
+    const sheetsSent = [...sheetIds].reduce((a, id) => a + flow.get(id).sent, 0);
+    const notSheeted = [...sheetIds].filter((id) => !(flow.get(id).made > 0)).length;
+    let made = 0, toCome = 0, nLots = 0, openLots = 0, fgDate = null;
+    for (const c of T('conversion')) {
+      const dr = drawsByTransfer.get(first(c.transfer));
+      const l = lots.find((x) => x.id === c.id);
+      if (!dr?.draws.length || !l || (row.sku && l.sku && l.sku !== row.sku)) continue;
+      const mine = dr.draws.filter((x) => sheetIds.has(x.id)).reduce((a, x) => a + x.sheets, 0);
+      if (!(mine > 0)) continue;
+      // A transfer can mix sheets of several MTNs: take this batch's share of its output.
+      const share = mine / dr.draws.reduce((a, x) => a + x.sheets, 0);
+      made += l.done * share; toCome += l.remaining * share; nLots++;
+      if (!l.completed) openLots++;
+      const when = l.completed ? (c.actualDate || null) : l.planned;
+      if (when && (!fgDate || when > fgDate)) fgDate = when;
+    }
+    const sheetsLeft = sheetsMade - sheetsSent > Math.max(0.5, P.sheetTolerance * sheetsMade);
+    const stage = !sheetIds.size ? 'Reels on the way to the sheeter'
+      : notSheeted === sheetIds.size ? 'At the sheeter, not sheeted yet'
+        : !nLots ? 'Sheets at the sheeter'
+          : openLots ? 'In conversion'
+            : (sheetsLeft || notSheeted) ? 'Partly converted, paper left at the sheeter' : 'Converted';
+    return {
+      mtnNumbers: [...new Set(mtns.map((m) => String(m.number).trim()))], mtnDate: mtns.map((m) => m.date).filter(Boolean).sort()[0] || null,
+      paperKg: mtns.reduce((a, m) => a + num(m.kg), 0), sheetsMade, lots: nLots, boxesMade: Math.round(made), boxesToCome: Math.round(toCome),
+      stage, fgDate, finished: stage === 'Converted',
+    };
+  };
+  const planRows = T('prodPlan').filter((r) => !/^cancel/i.test(r.status || ''));
+  const plan = [];
+  const planClaim = new Map(); // coater -> kg of its reels that belong to a batch already being coated
+  for (const r of planRows) {
+    const label = `PP-${r.no ?? '?'}`;
+    const code = planSkuCode.get(first(r.sku));
+    const sku = skuByCode.get(norm(code)) || null;
+    const status = String(r.status || '').trim() || 'Planned';
+    const boxes = num(r.boxes);
+    const paperMt = num(r.paperMt) || (boxes && sku?.boxesPerMt ? boxes / sku.boxesPerMt : 0);
+    const coatingDate = r.coatingDate ? String(r.coatingDate).slice(0, 10) : null;
+    const fgReady = String(r.fgReady || r.fgDate || '').slice(0, 10) || (coatingDate ? addDays(coatingDate, P.planLeadDays) : null);
+    const mtnText = String(r.mtn || '').trim();
+    const row = {
+      label, sku: sku?.id || null, boxes, paperMt, coater: r.coater || null, sheeter: r.sheeter || null, convertor: r.convertor || null,
+      coatingDate, fgReady, status, mtn: mtnText || null, demandCovered: r.demandCovered || null, notes: r.notes ? String(r.notes).slice(0, 200) : null,
+      state: 'open', counted: false, ready: null, slippedDays: 0, problem: null, actual: null,
+    };
+    plan.push(row);
+    const what = `${label} (${boxes ? `${fmt(boxes)} ` : ''}${sku?.name || 'no SKU'})`;
+    if (mtnText || /^completed/i.test(status)) {
+      row.state = 'handed';
+      const mtns = mtnByNumber(mtnText);
+      if (!mtnText) {
+        row.problem = 'Completed with no MTN number';
+        alert('warning', 'Production plan', `${what} is Completed but has no MTN number, so it can't be compared with what was actually made.`);
+      } else if (!mtns.length) {
+        row.problem = 'MTN number not found in MTN_Log';
+        alert('serious', 'Production plan', `${what} has MTN number "${mtnText}", which is not in MTN_Log. The batch has stopped counting as plan, but no real lot was found for it. Check the number.`);
+      } else row.actual = planActual(row, mtns);
+      continue;
+    }
+    const missing = !first(r.sku) ? 'no SKU' : !sku ? `SKU "${code}", which is not in Production_ZC's Commercial SKUs` : !(boxes > 0) ? 'no quantity' : !coatingDate ? 'no coating date' : null;
+    if (missing) {
+      row.state = 'incomplete';
+      row.problem = missing.startsWith('SKU') ? 'SKU not found in Production_ZC' : missing[0].toUpperCase() + missing.slice(1);
+      alert('warning', 'Production plan', `${label} has ${missing}, so it is not counted. Fix it in the Production Plan table.`);
+      continue;
+    }
+    const started = /^started/i.test(status);
+    if (fgReady < coatingDate) alert('warning', 'Production plan', `${what} has an FG ready date (${fgReady}) before its coating date (${coatingDate}).`);
+    const lead = Math.max(1, daysBetween(coatingDate, fgReady));
+    let ready = fgReady;
+    if (!started && coatingDate < today) {
+      row.slippedDays = daysBetween(coatingDate, today);
+      ready = maxISO(fgReady, addDays(today, lead));
+      alert('serious', 'Production plan', `${what} was due to start coating on ${coatingDate} and is still "${status}" with no MTN number. It is assumed to start today, which moves its FG date to ${ready}. Change the date, mark it Started, or enter its MTN number.`);
+    } else if (started && daysBetween(coatingDate, today) > P.planMtnGraceDays) {
+      row.problem = 'Started, no MTN number yet';
+      alert('warning', 'Production plan', `${what} has been "Started" since ${coatingDate} with no MTN number. Once its reels leave the coater, enter the MTN number: until then it is counted as plan, and its paper may be counted a second time at the sheeter.`);
+    }
+    if (ready < today) ready = addDays(today, P.overdueBufferDays);
+    row.counted = true;
+    row.ready = ready;
+    supply.push({ stage: 'coating_plan', sku: sku.id, units: boxes, conf: 0.4, ready, facility: row.convertor || row.coater || null, ref: label });
+    if (started && row.coater) planClaim.set(coaterKey(row.coater), (planClaim.get(coaterKey(row.coater)) || 0) + paperMt * 1000);
+  }
+  // Planned supply comes from the Production Plan once it holds a batch. Until then (or if
+  // the base can't be read) the older Forward Projection coating plan stands in for it.
+  const usePlanBase = !planUnreadable && planRows.length > 0;
+  if (planUnreadable) alert('warning', 'Production plan', 'The Production Plan base could not be read, so planned batches are not counted and the Forward Projection coating plan is used instead. Give the dashboard\'s Airtable token read access to the Production Plan base.');
+
   // ---------- coated reels still at the coater ----------
   const reelGroups = new Map();
   let invalidStatus = { n: 0, kg: 0 };
@@ -343,6 +456,11 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   }
   if (invalidStatus.n) alert('warning', 'Coating', `${invalidStatus.n} reels (${fmt(invalidStatus.kg)} kg) have Dispatch Status set to the value "Dispatch Status". They are on an MTN, so they are treated as dispatched — set the status to Dispatched.`);
   for (const [c, h] of held) alert('info', 'Coating', `${h.n} reels (${fmt(h.kg)} kg) at ${c} are Held and excluded from supply.`);
+  // Reels of a batch whose coating has started are already counted through its plan row.
+  for (const g of [...reelGroups.values()].sort((a, b) => b.pass2 - a.pass2)) {
+    const take = Math.min(g.kg, planClaim.get(coaterKey(g.coater)) || 0);
+    if (take > 0) { g.kg -= take; g.planKg = take; planClaim.set(coaterKey(g.coater), planClaim.get(coaterKey(g.coater)) - take); }
+  }
   const reels = [];
   for (const g of reelGroups.values()) {
     const coater = resolveFac(g.coater);
@@ -352,11 +470,12 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     const ready = addDays(sheeted, sheetsToFG);
     const kg = g.kg * (1 - sheetWaste(defSheeter));
     reels.push({ ...g, ready, kgNet: kg });
-    pool.push({ stage: 'reels_coater', kg, size: null, conf: g.pass2 ? 0.6 : 0.5, ready, facility: coater?.name || g.coater, ref: `${g.n} reels${g.pass2 ? '' : ', 2nd pass pending'}` });
+    if (g.kg <= 0.5) continue;
+    pool.push({ stage: 'reels_coater', kg, size: null, conf: g.pass2 ? 0.6 : 0.5, ready, facility: coater?.name || g.coater, ref: `${g.n} reels${g.pass2 ? '' : ', 2nd pass pending'}${g.planKg ? `, less ${fmt(g.planKg)} kg for started plan batches` : ''}` });
   }
 
   // ---------- coating plan (Forward Projection) ----------
-  for (const key of ['planITapes', 'planDelkart', 'planDM']) {
+  for (const key of usePlanBase ? [] : ['planITapes', 'planDelkart', 'planDM']) {
     const coaterName = TABLES[key].coater;
     const coater = resolveFac(coaterName);
     let stale = 0;
@@ -435,5 +554,6 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     version: 1, generatedAt, today, params: P,
     facilities: facilities.map(({ id, name, type, city, wastage, leadDays, transitIn }) => ({ id, name, type, city, wastage, leadDays, transitIn })),
     skus, supply, pool, demand, forecastGrid, yieldLots, lots, sheetLots, reels, fgStock, history, alerts,
+    plan, planSource: usePlanBase ? 'plan' : 'forward', planStatus: planUnreadable ? 'unreadable' : planRows.length ? 'ok' : 'empty',
   };
 }

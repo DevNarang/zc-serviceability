@@ -29,7 +29,7 @@ async function fetchTable(token, key, def) {
     }
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`Airtable ${key} (${def.id}) -> HTTP ${res.status}: ${body.slice(0, 300)}`);
+      throw Object.assign(new Error(`Airtable ${key} (${def.id}) -> HTTP ${res.status}: ${body.slice(0, 300)}`), { status: res.status });
     }
     const json = await res.json();
     for (const rec of json.records) {
@@ -46,9 +46,20 @@ async function fetchTable(token, key, def) {
 export async function fetchAll(token) {
   if (!token) throw new Error('AIRTABLE_TOKEN is not set');
   const raw = {};
+  const unavailable = [];
   for (const [key, def] of Object.entries(TABLES)) {
-    raw[key] = await fetchTable(token, key, def);
-    console.log(`  ${key.padEnd(14)} ${String(raw[key].length).padStart(5)} rows`);
+    try {
+      raw[key] = await fetchTable(token, key, def);
+      console.log(`  ${key.padEnd(14)} ${String(raw[key].length).padStart(5)} rows`);
+    } catch (e) {
+      // An optional table that can't be read (token has no access to its base, base is down)
+      // must not stop the dashboard: note it and build without it.
+      if (!def.optional) throw e;
+      raw[key] = [];
+      unavailable.push(key);
+      console.log(`  ${key.padEnd(14)} not readable${e.status ? ` (HTTP ${e.status})` : ''}, skipped`);
+    }
   }
+  raw._unavailable = unavailable;
   return raw;
 }

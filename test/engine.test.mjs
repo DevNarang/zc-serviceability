@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../scripts/model.mjs';
-import { computeBoard, promise, weekStarts, spreadMonth, forecastCover } from '../site/engine.js';
+import { computeBoard, computePlan, promise, weekStarts, spreadMonth, forecastCover } from '../site/engine.js';
 import { encrypt } from '../scripts/build.mjs';
 
 const TODAY = '2026-03-04'; // a Wednesday
@@ -146,4 +146,92 @@ test('boxes per kg traces a completed lot back to its MTN reel weight', () => {
   assert.ok(Math.abs(y.best - 4 / 0.1575) < 1e-9); // 1000 x 500 mm at 315 gsm = 0.1575 kg a sheet
   assert.equal(y.suspect, false);
   assert.deepEqual(y.pos, [{ po: 'PO-9', qty: 900 }]);
+});
+
+// ---------- production plan ----------
+const planSkus = [{ id: 'ps1', code: 'A', boxesPerMt: 1000 }];
+const batch = (over) => ({ id: 'b1', no: 1, sku: ['ps1'], boxes: 2000, paperMt: 2, coater: 'Coater One', convertor: 'Conv One', coatingDate: '2026-03-10', fgReady: '2026-03-29T00:00:00.000Z', status: 'Planned', ...over });
+const forwardPlan = [{ id: 'fp1', date: '2026-03-12', layer: 'Second Layer', planned: 5 }];
+const planOf = (m) => m.supply.filter((s) => s.stage === 'coating_plan');
+
+test('a planned batch counts as supply and replaces the Forward Projection coating plan', () => {
+  const empty = buildModel({ ...raw, planSkus, prodPlan: [], planITapes: forwardPlan }, { today: TODAY });
+  assert.equal(empty.planStatus, 'empty');
+  assert.equal(empty.planSource, 'forward');
+  assert.ok(empty.pool.some((x) => x.stage === 'coating_plan')); // old coating plan still stands in
+  const m = buildModel({ ...raw, planSkus, prodPlan: [batch()], planITapes: forwardPlan }, { today: TODAY });
+  assert.equal(m.planSource, 'plan');
+  assert.deepEqual(planOf(m).map(({ sku, units, ready, conf, ref }) => ({ sku, units, ready, conf, ref })), [{ sku: 'skuA', units: 2000, ready: '2026-03-29', conf: 0.4, ref: 'PP-1' }]);
+  assert.ok(!m.pool.some((x) => x.stage === 'coating_plan')); // not counted twice
+  assert.equal(m.skus[0].boxesPerMt, 1000);
+  // Counted only in the full-pipeline view.
+  const at = (minConf) => computeBoard(m, { minConf, includeForecast: false, forecastConfidences: [], usePool: false }).rows[0].projected[11];
+  assert.equal(at(0.4) - at(0.7), 2000);
+  const cancelled = buildModel({ ...raw, planSkus, prodPlan: [batch({ status: 'Cancelled' })] }, { today: TODAY });
+  assert.equal(cancelled.plan.length, 0);
+  const noQty = buildModel({ ...raw, planSkus, prodPlan: [batch({ boxes: null, paperMt: null })] }, { today: TODAY });
+  assert.equal(noQty.plan[0].state, 'incomplete');
+  assert.equal(planOf(noQty).length, 0);
+});
+
+test('an unreadable Production Plan base does not stop the build', () => {
+  const m = buildModel({ ...raw, planITapes: forwardPlan, _unavailable: ['planSkus', 'prodPlan'] }, { today: TODAY });
+  assert.equal(m.planStatus, 'unreadable');
+  assert.equal(m.planSource, 'forward');
+  assert.ok(m.alerts.some((a) => a.area === 'Production plan' && /could not be read/.test(a.message)));
+  assert.ok(m.pool.some((x) => x.stage === 'coating_plan'));
+});
+
+test('a batch that missed its coating date slips; a started batch claims its reels at the coater', () => {
+  const late = buildModel({ ...raw, planSkus, prodPlan: [batch({ coatingDate: '2026-02-20', fgReady: '2026-03-11T00:00:00.000Z' })] }, { today: TODAY });
+  assert.equal(late.plan[0].slippedDays, 12);
+  assert.equal(planOf(late)[0].ready, '2026-03-23'); // starts today, same 19-day lead
+  assert.ok(late.alerts.some((a) => a.severity === 'serious' && /PP-1/.test(a.message)));
+  const coating = [{ id: 'r1', reel: 'R1', facility: 'Coater One', pass2: '2026-03-01', kg: 3000, mtn: [] }];
+  const idle = buildModel({ ...raw, planSkus, prodPlan: [batch()], coating }, { today: TODAY });
+  assert.equal(Math.round(idle.pool.find((x) => x.stage === 'reels_coater').kg), 2940); // 3,000 kg less 2% sheeter wastage
+  const started = buildModel({ ...raw, planSkus, prodPlan: [batch({ status: 'Started', coatingDate: '2026-03-02' })], coating }, { today: TODAY });
+  assert.equal(Math.round(started.pool.find((x) => x.stage === 'reels_coater').kg), 980); // 2 MT of it is the batch
+  assert.equal(planOf(started)[0].units, 2000);
+});
+
+test('an MTN number hands the batch over to the real lot, with plan vs actual', () => {
+  const real = {
+    sheeting: [
+      { id: 's1', lot: 'M1 - X/1000x500', status: 'Sheeted ', sheetsActual: 1000, gsm: 315, mtn: ['n1'] },
+      { id: 's2', lot: 'M1 - X/1000x500', status: 'Sheeted ', sheetsActual: 600, gsm: 315, mtn: ['n1'] },
+    ],
+    mtn: [{ id: 'n1', name: 'MT/26/7 - X/1000', number: 'MT/26/7', date: '2026-02-20', kg: 300, sheetingLots: ['s1', 's2'] }],
+    transfers: [{ id: 't1', code: 'L1', lots: ['s1'], sheets: 250, convertor: 'Conv 1', date: '2026-03-01' }],
+    conversion: [{ id: 'k1', code: 'L1/A', transfer: ['t1'], status: 'Completed ', convertor: ['Conv 1'], sheets: [250], ups: 4, sku: ['skuA'], actualUnits: 900, actualDate: '2026-03-05' }],
+  };
+  for (const typed of ['MT/26/7', 'mt/26/7 ', '7']) {
+    const m = buildModel({ ...raw, ...real, planSkus, prodPlan: [batch({ status: 'Started', mtn: typed })] }, { today: TODAY });
+    assert.equal(planOf(m).length, 0); // the real lot is counted instead
+    const row = m.plan[0];
+    assert.equal(row.state, 'handed');
+    assert.deepEqual({ ...row.actual }, { mtnNumbers: ['MT/26/7'], mtnDate: '2026-02-20', paperKg: 300, sheetsMade: 1600, lots: 1, boxesMade: 900, boxesToCome: 0, stage: 'Partly converted, paper left at the sheeter', fgDate: '2026-03-05', finished: false });
+  }
+  const wrong = buildModel({ ...raw, ...real, planSkus, prodPlan: [batch({ mtn: 'MT/26/99' })] }, { today: TODAY });
+  assert.equal(wrong.plan[0].actual, null);
+  assert.ok(wrong.alerts.some((a) => a.severity === 'serious' && /not in MTN_Log/.test(a.message)));
+});
+
+test('plan vs demand: boxes still to plan, by month, back-scheduled', () => {
+  const forecast = [{ id: 'f1', month: '2026-04-01', sku: ['skuA'], qty: 3000, confidence: 'Committed' }];
+  const o = { includeForecast: true, forecastConfidences: ['Committed', 'Likely'] };
+  // No plan: 500 left after PO-1, then April takes 3,000. Safety stock is 100.
+  const bare = computePlan(buildModel({ ...raw, forecast, planSkus, prodPlan: [] }, { today: TODAY }), o).rows[0];
+  assert.equal(Math.round(bare.toPlanTotal), 2600);
+  assert.deepEqual(bare.suggestions.map((s) => ({ month: s.month, boxes: Math.round(s.boxes), neededBy: s.neededBy, startBy: s.startBy, late: s.late, mt: +s.paperMt.toFixed(2) })),
+    [{ month: '2026-04', boxes: 2600, neededBy: '2026-03-30', startBy: '2026-03-11', late: false, mt: 2.6 }]);
+  // With 2,000 planned for 29 Mar the gap shrinks to 600 and moves to late April.
+  const planned = computePlan(buildModel({ ...raw, forecast, planSkus, prodPlan: [batch()] }, { today: TODAY }), o).rows[0];
+  assert.equal(planned.plannedTotal, 2000);
+  assert.equal(Math.round(planned.toPlanTotal), 600);
+  assert.equal(planned.suggestions[0].neededBy, '2026-04-20');
+  assert.equal(Math.round(planned.withPlan[3] - planned.without[3]), 2000);
+  assert.equal(planned.statusWithout[8], 'short');
+  // Ignoring forecast, the open PO is covered and nothing needs planning.
+  assert.equal(computePlan(buildModel({ ...raw, forecast, planSkus, prodPlan: [] }, { today: TODAY }), { includeForecast: false, forecastConfidences: [] }).rows[0].toPlanTotal, 0);
 });

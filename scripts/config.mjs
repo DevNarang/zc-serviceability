@@ -4,6 +4,7 @@
 export const BASES = {
   production: 'apps0zZdhPm7vAiua', // Production_ZC
   forward: 'appx7cEY9eMd2rF1F', // Forward Projection
+  plan: 'appIWzQTnC7zKdmjy', // Production Plan
 };
 
 export const TABLES = {
@@ -107,6 +108,21 @@ export const TABLES = {
     base: 'forward', id: 'tbllsZqMh5J0kqtye', coater: 'DM Papers',
     fields: { date: 'fldoUa21suT15ccyb', layer: 'fldy3zCSMftuj2Oef', planned: 'fldNOzr3mPGshwjez', actual: 'fld8F0savINuEFejg' },
   },
+  // Production Plan base. "optional": if the token can't read it, the build carries on
+  // without it and the page says so.
+  planSkus: {
+    base: 'plan', id: 'tblEzSyjCGqDwo98s', optional: true,
+    fields: { code: 'fldj5pSv3eZ3xSA1E', boxesPerMt: 'fldbn0QCLnxTYSWzE' },
+  },
+  prodPlan: {
+    base: 'plan', id: 'tbl3HXaLaRwuRAKUY', optional: true, // one row per planned batch
+    fields: {
+      no: 'fldPRGRx42UO0otzF', sku: 'fldUfoNjNw2xpvIFj', boxes: 'fldkuD5lwbwP7Pylb', paperMt: 'fld2xroYQoqVnHXWV',
+      coater: 'fldvV0m9WqRqG69c3', sheeter: 'fldyvgqaKSXl1LVfJ', convertor: 'fldj2BscWOur551CM',
+      coatingDate: 'fldAfhLpOeGvutRmu', fgDate: 'fld87riV6SvvPAbFq', fgReady: 'fldxdlpwrUnLsXgmH',
+      status: 'fldLq0Qd6voxh66WH', mtn: 'fldt6GJtQLgXFDflm', demandCovered: 'fldRF8EHJVLPggItv', notes: 'fldyoWZwuM0u137YG',
+    },
+  },
 };
 
 // Planning assumptions used when Airtable has no value. Shown on the page.
@@ -126,4 +142,6 @@ export const DEFAULTS = {
   agedSheetDays: 30,
   sheetTolerance: 0.005, // sheet-count differences below this share are treated as counting noise
   horizonWeeks: 12,
+  planLeadDays: 19, // coating start -> FG ready, for planned batches with no FG date and for back-scheduling
+  planMtnGraceDays: 7, // a "Started" batch with no MTN number after this many days is flagged
 };

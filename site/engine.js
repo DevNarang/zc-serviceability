@@ -8,7 +8,7 @@ export const STAGES = [
   { key: 'sheets', label: 'Sheets at sheeter', short: 'Sheets', conf: 0.8 },
   { key: 'reels_sheeter', label: 'Reels at sheeter (not sheeted)', short: 'Reels @ sheeter', conf: 0.7 },
   { key: 'reels_coater', label: 'Coated reels at coater', short: 'Reels @ coater', conf: 0.6 },
-  { key: 'coating_plan', label: 'Coating plan', short: 'Plan', conf: 0.4 },
+  { key: 'coating_plan', label: 'Planned production', short: 'Plan', conf: 0.4 },
 ];
 export const STAGE_INDEX = Object.fromEntries(STAGES.map((s, i) => [s.key, i]));
 
@@ -16,7 +16,7 @@ export const STAGE_INDEX = Object.fromEntries(STAGES.map((s, i) => [s.key, i]));
 export const CONFIDENCE_LEVELS = [
   { value: 0.9, label: 'Firm — FG + lots in conversion' },
   { value: 0.7, label: 'Probable — up to reels at the sheeter' },
-  { value: 0.4, label: 'Full pipeline — incl. coating plan' },
+  { value: 0.4, label: 'Full pipeline — incl. planned production' },
 ];
 
 // ---------- dates (ISO yyyy-mm-dd strings, calendar arithmetic in UTC) ----------
@@ -212,4 +212,65 @@ export function promise(model, opts, order) {
     byDate: Math.floor(main.byDate), earliest: main.earliest, coveredAt, sources, committedBefore, forecastBefore,
     poolByDate: opts.usePool ? Math.floor(main.row.poolCum[main.wi]) : 0,
   };
+}
+
+// ---------- production plan ----------
+// Boxes one MT of paper gives for a SKU: the planner's figure from the Production Plan
+// base when it is there, else worked out from sheet size, GSM, ups and wastage.
+export function boxesPerMt(model, sku) {
+  if (sku.boxesPerMt) return sku.boxesPerMt;
+  const upk = unitsPerKg(model, sku, null);
+  return upk ? upk * 1000 * (1 - model.params.sheeterWastage) : null;
+}
+
+// Plan against demand, week by week. Everything already assigned to a SKU counts (FG, lots
+// in conversion, sheets, reels at the sheeter), then the planned batches on top.
+// opts: { includeForecast, forecastConfidences }
+// Per SKU: balance without and with the plan, and the extra boxes still to plan ("toPlan")
+// so the balance never drops below safety stock, grouped by month and back-scheduled.
+export function computePlan(model, opts) {
+  const board = computeBoard(model, { ...opts, minConf: 0, usePool: false });
+  const { weeks } = board;
+  const W = weeks.length;
+  const pi = STAGE_INDEX.coating_plan;
+  const lead = model.params.planLeadDays ?? 19;
+  const rows = board.rows.map((r) => {
+    const floor = r.sku.safety || 0;
+    const planned = r.supplyByStage[pi];
+    const pipeline = [], demand = [], without = [], withPlan = [], toPlan = [];
+    let cPipe = 0, cPlan = 0, cDem = 0, covered = 0;
+    for (let w = 0; w <= W; w++) {
+      pipeline.push(r.supply[w] - planned[w]);
+      demand.push(r.firm[w] + r.forecast[w]);
+      cPipe += pipeline[w]; cPlan += planned[w]; cDem += demand[w];
+      without.push(cPipe - cDem);
+      withPlan.push(cPipe + cPlan - cDem);
+      const need = Math.max(0, floor - withPlan[w]); // total extra boxes needed by the end of week w
+      toPlan.push(Math.max(0, need - covered));
+      covered = Math.max(covered, need);
+    }
+    const status = (v) => (v < 0 ? 'short' : v < floor ? 'low' : 'ok');
+    const perMt = boxesPerMt(model, r.sku);
+    const byMonth = new Map();
+    for (let w = 0; w < W; w++) {
+      if (toPlan[w] <= 0.5) continue;
+      const m = addDays(weeks[w], 3).slice(0, 7); // a week belongs to the month its Thursday falls in
+      const g = byMonth.get(m) || { month: m, boxes: 0, neededBy: weeks[w] };
+      g.boxes += toPlan[w];
+      byMonth.set(m, g);
+    }
+    const suggestions = [...byMonth.values()].map((g) => {
+      const startBy = addDays(g.neededBy, -lead);
+      const late = startBy < model.today;
+      return { ...g, paperMt: perMt ? g.boxes / perMt : null, startBy, late, earliestReady: late ? addDays(model.today, lead) : g.neededBy };
+    });
+    const inHorizon = toPlan.slice(0, W).reduce((a, b) => a + b, 0);
+    return {
+      sku: r.sku, floor, pipeline, planned, demand, without, withPlan, toPlan, suggestions,
+      statusWithout: without.map(status), statusWith: withPlan.map(status),
+      plannedTotal: planned.reduce((a, b) => a + b, 0), toPlanTotal: inHorizon, toPlanLater: toPlan[W],
+      toPlanMt: perMt ? inHorizon / perMt : null, boxesPerMt: perMt,
+    };
+  });
+  return { weeks, rows, leadDays: lead };
 }

@@ -1,7 +1,7 @@
 # Sales Serviceability
 
 A read-only decision page for leadership: **what can we promise, to whom, and by when?**
-It reads Airtable (Production_ZC + Forward Projection) on a schedule, converts everything in
+It reads Airtable (Production_ZC, Production Plan and Forward Projection) on a schedule, converts everything in
 the pipeline into FG-equivalent units with a ready date and a confidence level, nets off open
 POs and forecast, and publishes a static page on GitHub Pages.
 
@@ -15,14 +15,26 @@ Airtable stays the place where people work. Each party updates their own part th
 | Sales | **Sales Forecast** | `Demand_Forecast` |
 | Production (existing flow) | Coating_Log, MTN_Log, Sheeting_Log, Convertor_Transfers, Conversion_Log | unchanged |
 | Planning | Facilities (lead times, wastage, transit) | `Facilities` |
+| Planner | **Add a Planned Batch** (Production Plan base) | `Production Plan` |
 
 ## What the page shows
 
 - **Availability board**: projected FG position per SKU for 12 weeks, with what can still be promised.
 - **Promise check**: SKU + qty + date gives Yes / Partly / No, the earliest full date and the confidence it rests on.
-- **Pipeline by stage**: FG at the warehouse, FG at convertors, in conversion, sheets, reels at the sheeter, reels at the coater, coating plan.
+- **Pipeline by stage**: FG at the warehouse, FG at convertors, in conversion, sheets, reels at the sheeter, reels at the coater, planned production.
 - **Flexible pool**: paper not yet tied to a SKU, in kg, with what it could become.
 - **Lots in flight**, **data-health alerts**, **service history**, **assumptions**.
+
+A second page, **Production plan** (`plan.html`), is for deciding what to make next:
+
+- **Plan vs demand**: boxes left each week without and with the planned batches, and the extra production still to plan.
+- **What still needs planning**: that gap by SKU and month, in boxes and MT of paper, with a "start coating by" date.
+- **Planned batches** and **Plan vs actual** (batches traced to the real lot once they have an MTN number).
+
+A batch in the Production Plan base counts as planned supply (Full pipeline view only) while its
+Status is Planned, Confirmed or Started and it has no MTN Number. Entering the MTN Number hands it
+over: the real lot is counted from MTN_Log onwards and the batch moves to Plan vs actual. Once the
+Production Plan holds a batch, the Forward Projection coating plan is no longer counted.
 
 Scenario switches: which stages to count (Firm / Probable / Full pipeline), whether to reserve for
 forecast (and upside), and whether to use the flexible pool.
@@ -52,7 +64,7 @@ starts *Refresh dashboard*, then queues its own next round, day and night.
 
 | Secret | What it is |
 |---|---|
-| `AIRTABLE_TOKEN` | Airtable personal access token, scopes **`data.records:read`** only, access to **Production_ZC** and **Forward Projection**. |
+| `AIRTABLE_TOKEN` | Airtable personal access token, scopes **`data.records:read`** only, access to **Production_ZC**, **Forward Projection** and **Production Plan**. If it cannot read Production Plan the build still runs: the plan page says the base is not connected and the Forward Projection coating plan is used. |
 | `DASHBOARD_PASSPHRASE` | Required in CI (the build refuses to publish without it unless the repo variable `ALLOW_UNENCRYPTED=true` is set). The data is then encrypted (AES-256-GCM, PBKDF2) and the page asks for this passphrase. Without it the numbers are readable by anyone with the URL. |
 
 Set them with `gh secret set AIRTABLE_TOKEN` and `gh secret set DASHBOARD_PASSPHRASE`, which prompt for the value.
