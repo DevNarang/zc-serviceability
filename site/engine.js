@@ -224,7 +224,7 @@ export function boxesPerMt(model, sku) {
 }
 
 // Plan against demand, week by week. Everything already assigned to a SKU counts (FG, lots
-// in conversion, sheets, reels at the sheeter), then the planned batches on top.
+// in conversion, sheets, reels at the sheeter), then the planned conversions on top.
 // opts: { includeForecast, forecastConfidences }
 // Per SKU: balance without and with the plan, and the extra boxes still to plan ("toPlan")
 // so the balance never drops below safety stock, grouped by month and back-scheduled.
@@ -234,6 +234,7 @@ export function computePlan(model, opts) {
   const W = weeks.length;
   const pi = STAGE_INDEX.coating_plan;
   const lead = model.params.planLeadDays ?? 19;
+  const paperLead = model.params.paperLeadDays ?? 14;
   const rows = board.rows.map((r) => {
     const floor = r.sku.safety || 0;
     const planned = r.supplyByStage[pi];
@@ -262,7 +263,8 @@ export function computePlan(model, opts) {
     const suggestions = [...byMonth.values()].map((g) => {
       const startBy = addDays(g.neededBy, -lead);
       const late = startBy < model.today;
-      return { ...g, paperMt: perMt ? g.boxes / perMt : null, startBy, late, earliestReady: late ? addDays(model.today, lead) : g.neededBy };
+      const orderPaperBy = addDays(startBy, -paperLead);
+      return { ...g, paperMt: perMt ? g.boxes / perMt : null, startBy, late, earliestReady: late ? addDays(model.today, lead) : g.neededBy, orderPaperBy, paperLate: orderPaperBy < model.today };
     });
     const inHorizon = toPlan.slice(0, W).reduce((a, b) => a + b, 0);
     return {
@@ -272,5 +274,5 @@ export function computePlan(model, opts) {
       toPlanMt: perMt ? inHorizon / perMt : null, boxesPerMt: perMt,
     };
   });
-  return { weeks, rows, leadDays: lead };
+  return { weeks, rows, leadDays: lead, paperLeadDays: paperLead };
 }

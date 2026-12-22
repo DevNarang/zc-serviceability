@@ -311,7 +311,7 @@ function renderParams() {
     ['PO required date when blank', `PO date + ${p.poLeadDays} days`], ['Overdue lots assumed to land in', `${p.overdueBufferDays} days`],
     ['Reels awaiting 2nd pass ready in', `${p.secondPassPendingDays} days`], ['Horizon', `${p.horizonWeeks} weeks`],
     ['Planned batch: coating start to FG ready (when no FG date is entered)', `${p.planLeadDays} days`],
-    ['Planned production comes from', model.planSource === 'plan' ? 'Production Plan base' : 'Forward Projection coating plan (no batches in the Production Plan yet)'],
+    ['Planned production comes from', model.planSource === 'plan' ? 'Production Plan base' : 'Forward Projection coating plan (no coating runs in the Production Plan yet)'],
   ];
   const stages = STAGES.map((s) => [`Confidence — ${s.label}`, `${Math.round(s.conf * 100)}%`]);
   $('param-table').innerHTML = `<tbody>${[...rows, ...stages].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody>`;

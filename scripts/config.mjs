@@ -114,13 +114,65 @@ export const TABLES = {
     base: 'plan', id: 'tblEzSyjCGqDwo98s', optional: true,
     fields: { code: 'fldj5pSv3eZ3xSA1E', boxesPerMt: 'fldbn0QCLnxTYSWzE' },
   },
-  prodPlan: {
-    base: 'plan', id: 'tbl3HXaLaRwuRAKUY', optional: true, // one row per planned batch
+  // The detailed plan: materials -> coating runs -> sheeting -> conversion. Computed columns
+  // (needs, balances, boxes, checks) are read as Airtable works them out.
+  ppPaper: {
+    base: 'plan', id: 'tblBHDM6j6I13jtGc', optional: true, // Paper Procurement: one row per lot
     fields: {
-      no: 'fldPRGRx42UO0otzF', sku: 'fldUfoNjNw2xpvIFj', boxes: 'fldkuD5lwbwP7Pylb', paperMt: 'fld2xroYQoqVnHXWV',
-      coater: 'fldvV0m9WqRqG69c3', sheeter: 'fldyvgqaKSXl1LVfJ', convertor: 'fldj2BscWOur551CM',
-      coatingDate: 'fldAfhLpOeGvutRmu', fgDate: 'fld87riV6SvvPAbFq', fgReady: 'fldxdlpwrUnLsXgmH',
-      status: 'fldLq0Qd6voxh66WH', mtn: 'fldt6GJtQLgXFDflm', demandCovered: 'fldRF8EHJVLPggItv', notes: 'fldyoWZwuM0u137YG',
+      lot: 'fldVQ2rW6TSwWjMh2', typeName: 'fldKbBtcNCeUvFy2b', deckle: 'fldY6crYJ624CS7KK', kg: 'fldXn95g4taeYB3Co',
+      supplier: 'fldttIODNZIDeIEOY', deliveredTo: 'fldbisD20BPouiATH', orderDate: 'fldmrRbvO1x3K8Wey',
+      expected: 'fldTKIl0OUEfVnVxV', received: 'fldVerwTjKiqfvReE', status: 'fld5hXv1LwLDjjtFU',
+    },
+  },
+  ppRm: {
+    base: 'plan', id: 'tblTsuAdVwssBmaV4', optional: true, // RM Log: one row per batch
+    fields: {
+      batch: 'fldnVORG7dMKvHQkl', material: 'fldpoUZNzjlSQbyLY', kg: 'fldGfZyKIPHUsQIFv', supplier: 'fldPPICvTutNSDqps',
+      heldAt: 'fld5WDdIVKeGdClG1', orderDate: 'fldl7DQPcoKmsROIp', expected: 'fldxuqFYNKGUn4ZFs',
+      received: 'fldA55JmofxCiJ1sf', status: 'fldkOQVSuUVJDB2KU',
+    },
+  },
+  ppRuns: {
+    base: 'plan', id: 'tbl3BS3Pum8BTArtJ', optional: true, // Coating Plan: one row per run
+    fields: {
+      no: 'fldVzjoOVcWF0zayO', coater: 'fldjxUkjF4HIYz4lm', inDate: 'fldnEH2kHL8I16wPu', outDate: 'fldeIdfbMK7IFZQRQ',
+      paperType: 'fldJQ1uemsR6ERzOd', deckle: 'fldgqjRpHIaIcMwjd', treatment: 'fldp2BJLEc898f9M7', baseKg: 'fldUtVIdmCG4F5uvI',
+      dispatchTo: 'fldkKtInfKp6PpD1v', status: 'fldpN2yUL5Gs4OWdF', mtn: 'fldwsPJ7pvHh3wbH5',
+      rm1Need: 'fldMogtoeBWABS1Dn', rm2Need: 'fldXB5tiCHmx9c9TO', rm3Need: 'fldzXTSObiM0rgAz7', coatedKg: 'fldokCXoCeaU4EpMO',
+      sheetingKg: 'fldGVSVXC6ZbGnsUx', check: 'fldHrSvEEhDgrlkeZ',
+    },
+  },
+  ppPaperAlloc: {
+    base: 'plan', id: 'tblcWmK8rJAuwFbT6', optional: true, // kg of one paper lot reserved for one run
+    fields: { run: 'fldP2ZEXj6WHntrfC', lot: 'fldpZRFsuiFkxyYEs', kg: 'fld4eNdoXn0M0q9Az', check: 'fldjE8CdJBcdWn3bi' },
+  },
+  ppRmAlloc: {
+    base: 'plan', id: 'tbl1F3hJhTzXFT3mK', optional: true, // kg of one RM batch reserved for one run
+    fields: { run: 'fldQRl7BHPHgH0KrK', batch: 'fld23zSEC6fMxHJmn', kg: 'fld4GuYYCSz6EmStN', check: 'fldhZaLJ7AIrdrBe3' },
+  },
+  ppSheeting: {
+    base: 'plan', id: 'tbl7XjqoSr46Ds6PH', optional: true, // one sheet size cut from one run
+    fields: {
+      no: 'fldF4FjSWaJgEZrNh', run: 'fldAvcwM4JuFckHJb', sheeter: 'fldrRFf1Tx1OpWmdI', size: 'fldOYSoR6vAAGAdye',
+      sheets: 'fldKm1ZwalVtmI5Yi', sheetG: 'fldfE5OO56PFFhWvw', sheetedKg: 'fldDburNfn17m2LhB', coatedKg: 'fldeBILQd67oqDQNS',
+      inDate: 'fldXw6JoXXmuxHvNn', outDate: 'flde26XtFuEJPpo8N', status: 'fldRSa5uawx2WLz9w', lot: 'fldVbEYJCHHtnmCvY',
+      allocated: 'fldmJaDIDrtOylQC9', check: 'fldipYwImPcvlmpb2',
+    },
+  },
+  ppConv: {
+    base: 'plan', id: 'tbl4YITYMujgldfrI', optional: true, // sheets to one convertor for one SKU
+    fields: {
+      no: 'fldN1vIaHc7ob8g68', sheeting: 'fld6zSk9CP0y90tEL', sku: 'fld38JgIYzrOwdAVo', convertor: 'fldiRuKSbOorEC2D3',
+      sheets: 'fldFZGBi3BXWkGpdX', ups: 'fldNeASEMaLbYCPLZ', sheetG: 'fldPhmXu45VRhSTia', boxes: 'fldqmjgfXJnXeV1eV',
+      sheetsIn: 'fld14XDbCnfM7MHXE', fgReady: 'fldBct59tRQP7naIy', status: 'fld7wO7sKC33typ8e',
+      demandCovered: 'fldYfUMO0Pr4oMi9V', check: 'fldBewOrm2vEKpdxX',
+    },
+  },
+  ppRoutes: {
+    base: 'plan', id: 'tblUhLakPSpSj30AA', optional: true, // which sheet size runs at which convertor for which SKU
+    fields: {
+      sku: 'fld7lsrWwrsucQX16', size: 'fldUIU1EYfgIItfGC', convertor: 'fld9W3oKZXSNvHxD5', ups: 'fldwnzZwLGuaYxMcX',
+      wastage: 'fldfIvACKJyjhs9Nw', leadDays: 'fldbhJNcSylspoUF1', active: 'fld5W8mrrS3mA9N1o', sheetG: 'fldtucvGNDUoIIG4c',
     },
   },
 };
@@ -142,6 +194,8 @@ export const DEFAULTS = {
   agedSheetDays: 30,
   sheetTolerance: 0.005, // sheet-count differences below this share are treated as counting noise
   horizonWeeks: 12,
-  planLeadDays: 19, // coating start -> FG ready, for planned batches with no FG date and for back-scheduling
-  planMtnGraceDays: 7, // a "Started" batch with no MTN number after this many days is flagged
+  planLeadDays: 19, // coating start -> FG ready, for back-scheduling what still needs planning
+  planMtnGraceDays: 7, // a started coating run with no MTN number this many days after its Out Date is flagged
+  paperLeadDays: 14, // order -> arrival for base paper, when Paper Procurement has no lot with both dates
+  rmLeadDays: 7, // order -> arrival for RM, when the RM Log has no batch with both dates
 };

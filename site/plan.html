@@ -33,7 +33,7 @@
         </div>
       </div>
       <nav class="jump" aria-label="Sections">
-        <a href="#gap">Plan vs demand</a><a href="#suggest">What to plan</a><a href="#batches">Planned batches</a><a href="#actual">Plan vs actual</a><a href="#how">How it is counted</a>
+        <a href="#gap">Plan vs demand</a><a href="#suggest">What to plan</a><a href="#sched">Schedule</a><a href="#materials">Materials</a><a href="#runs">Coating runs</a><a href="#yield">Expected yield</a><a href="#actual">Plan vs actual</a><a href="#how">How it is counted</a>
       </nav>
     </header>
 
@@ -62,12 +62,14 @@
     <main>
       <div id="plan-banner" class="banner" role="status" hidden></div>
 
+      <section id="glance" class="kpis" aria-label="Plan at a glance" hidden></section>
+
       <section id="kpis" class="kpis" aria-label="Headline"></section>
 
       <section id="gap" class="card">
         <div class="card-head">
           <h2>Plan vs demand</h2>
-          <p class="hint">Boxes left at the end of each week, first counting only what is already in the pipeline, then adding the planned batches. "Still to plan" is the extra production needed that week to stay at or above safety stock. Red means short; amber means below safety stock.</p>
+          <p class="hint">Boxes left at the end of each week, first counting only what is already in the pipeline, then adding the boxes in the plan. "Still to plan" is the extra production needed that week to stay at or above safety stock. Red means short; amber means below safety stock.</p>
         </div>
         <div class="scroll"><table id="gap-table" class="board plan-board"></table></div>
         <div class="legend" id="gap-legend"></div>
@@ -83,18 +85,65 @@
         <p class="hint" id="suggest-later"></p>
       </section>
 
-      <section id="batches" class="card">
+      <section id="sched" class="card">
         <div class="card-head">
-          <h2>Planned batches</h2>
-          <p class="hint">Batches in the Production Plan that have not been handed over to a real lot yet. Each counts as planned supply until its MTN number is entered.</p>
+          <h2>Schedule</h2>
+          <p class="hint">Each coating run with the sheeting and conversion that follow it, on one calendar. Hover a bar for its dates and quantities.</p>
         </div>
-        <div class="scroll"><table id="batch-table" class="data"></table></div>
+        <div class="scroll" id="schedule"></div>
+        <div class="legend" id="schedule-legend"></div>
+      </section>
+
+      <section id="materials" class="card">
+        <div class="card-head">
+          <h2>Materials</h2>
+          <p class="hint">What to buy and when, what is on its way, and when the coating plan uses it.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>To buy or reserve</h3></div>
+          <p class="hint" id="needs-hint"></p>
+          <div class="scroll"><table id="needs-table" class="data"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Base paper lots</h3></div>
+          <p class="hint">Every lot in Paper Procurement: when it arrives, which runs it is reserved for and when they start, and what is still free.</p>
+          <div class="scroll"><table id="paper-table" class="data inv-table"></table></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>RM batches</h3></div>
+          <p class="hint">Every batch in the RM Log, the same way.</p>
+          <div class="scroll"><table id="rm-table" class="data inv-table"></table></div>
+        </div>
+        <details class="fold panel">
+          <summary><h3>Material calendar</h3><span class="sub">Arrivals and use in date order, with the balance after each step</span></summary>
+          <div class="scroll"><table id="ledger-table" class="data"></table></div>
+        </details>
+      </section>
+
+      <section id="runs" class="card">
+        <div class="card-head">
+          <h2>Coating runs</h2>
+          <p class="hint">What goes into each run and what comes out: base paper and RM in, coated paper out, and how much of the paper and RM is reserved.</p>
+        </div>
+        <div class="scroll"><table id="runs-table" class="data inv-table"></table></div>
+      </section>
+
+      <section id="yield" class="card">
+        <div class="card-head">
+          <h2>Expected yield by lot</h2>
+          <p class="hint">Each conversion plan: the sheets it takes, the ups, and the boxes and ups per kg expected, set against what past lots of the same SKU really gave.</p>
+        </div>
+        <div class="scroll"><table id="yield-table" class="data inv-table yield-plan"></table></div>
+        <details class="fold panel">
+          <summary><h3>Yield by route</h3><span class="sub">Which sheet size at which convertor gives the most boxes per kg</span></summary>
+          <div class="scroll"><table id="routes-table" class="data"></table></div>
+        </details>
       </section>
 
       <section id="actual" class="card">
         <div class="card-head">
           <h2>Plan vs actual</h2>
-          <p class="hint">Batches that have an MTN number, traced through MTN_Log, Sheeting_Log and Conversion_Log to what they have become so far.</p>
+          <p class="hint">Coating runs that have an MTN number, traced through MTN_Log, Sheeting_Log and Conversion_Log to what they have become so far.</p>
         </div>
         <div class="scroll"><table id="actual-table" class="data"></table></div>
       </section>
@@ -106,7 +155,7 @@
         </details>
       </section>
     </main>
-    <footer class="foot">Built from Airtable (Production Plan, Production_ZC). Read-only: add or change batches in the Production Plan base.</footer>
+    <footer class="foot">Built from Airtable (Production Plan, Production_ZC). Read-only: add or change the plan in the Production Plan base.</footer>
   </div>
   <div id="tip" class="tip" role="tooltip" hidden></div>
   <script type="module" src="plan.js"></script>

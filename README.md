@@ -15,7 +15,8 @@ Airtable stays the place where people work. Each party updates their own part th
 | Sales | **Sales Forecast** | `Demand_Forecast` |
 | Production (existing flow) | Coating_Log, MTN_Log, Sheeting_Log, Convertor_Transfers, Conversion_Log | unchanged |
 | Planning | Facilities (lead times, wastage, transit) | `Facilities` |
-| Planner | **Add a Planned Batch** (Production Plan base) | `Production Plan` |
+| Purchasing | Paper lots and RM batches (Production Plan base) | `Paper Procurement`, `RM Log` |
+| Planner | Coating runs, what is reserved for them, sheeting and conversion (Production Plan base) | `Coating Plan`, `Paper Allocations`, `RM Allocations`, `Sheeting Plan`, `Conversion Plan` |
 
 ## What the page shows
 
@@ -25,16 +26,25 @@ Airtable stays the place where people work. Each party updates their own part th
 - **Flexible pool**: paper not yet tied to a SKU, in kg, with what it could become.
 - **Lots in flight**, **data-health alerts**, **service history**, **assumptions**.
 
-A second page, **Production plan** (`plan.html`), is for deciding what to make next:
+A second page, **Production plan** (`plan.html`), is for deciding what to buy and make next. It
+reads the Production Plan base, where the plan is a chain: Paper Procurement and RM Log (what is
+bought), Coating Plan (runs), Paper Allocations and RM Allocations (what is reserved for each run),
+Sheeting Plan and Conversion Plan.
 
-- **Plan vs demand**: boxes left each week without and with the planned batches, and the extra production still to plan.
-- **What still needs planning**: that gap by SKU and month, in boxes and MT of paper, with a "start coating by" date.
-- **Planned batches** and **Plan vs actual** (batches traced to the real lot once they have an MTN number).
+- **Plan vs demand** and **What still needs planning**: boxes left each week without and with the
+  plan, and the gap by SKU and month with "order paper by" and "start coating by" dates.
+- **Schedule**: each coating run with its sheeting and conversion on one calendar.
+- **Materials**: what to buy or reserve for each run and by when, every paper lot and RM batch
+  with what it is reserved for, and a calendar of arrivals and use with the running balance.
+- **Coating runs**: base paper and RM in, coated paper out, and how much is reserved.
+- **Expected yield by lot**: sheets, ups, ups per kg and boxes for each conversion plan, set
+  against what past lots of the SKU really gave; plus yield by route.
+- **Plan vs actual**: runs traced to the real lot once they have an MTN number.
 
-A batch in the Production Plan base counts as planned supply (Full pipeline view only) while its
-Status is Planned, Confirmed or Started and it has no MTN Number. Entering the MTN Number hands it
-over: the real lot is counted from MTN_Log onwards and the batch moves to Plan vs actual. Once the
-Production Plan holds a batch, the Forward Projection coating plan is no longer counted.
+A conversion plan counts as planned supply (Full pipeline view only) while its coating run has no
+MTN Number and neither is Cancelled. Entering the run's MTN Number hands it over: the real lot is
+counted from MTN_Log onwards and the run moves to Plan vs actual. Once the Production Plan holds a
+coating run, the Forward Projection coating plan is no longer counted.
 
 Scenario switches: which stages to count (Firm / Probable / Full pipeline), whether to reserve for
 forecast (and upside), and whether to use the flexible pool.

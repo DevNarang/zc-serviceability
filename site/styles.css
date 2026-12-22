@@ -118,6 +118,33 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .plan-board td.sku { color: var(--ink-2); padding-left: 24px; }
 .plan-board .cell.todo span { background: transparent; color: var(--ink-2); }
 .plan-board .cell.todo.need span { color: var(--ink); font-weight: 700; outline: 1px dashed var(--axis); outline-offset: -1px; }
+.data tr.loose td { background: transparent; }
+.yield-plan td:last-child { white-space: normal; min-width: 140px; }
+details.panel { padding-bottom: 14px; }
+details.panel > summary h3 { margin: 0; font-size: 15px; color: var(--ink); }
+.gantt { --label: 200px; min-width: calc(var(--label) + var(--w)); padding-bottom: 6px; }
+.g-row { display: grid; grid-template-columns: var(--label) 1fr; align-items: center; }
+.g-label { position: sticky; left: 0; z-index: 2; background: var(--surface); padding: 0 10px 0 22px; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 28px; line-height: 28px; }
+.g-label .dot { margin-right: 4px; }
+.g-track { position: relative; height: 28px; background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px); background-size: calc(100% * 7 / var(--days)) 100%; }
+.g-axis .g-track { height: 24px; border-bottom: 1px solid var(--axis); }
+.g-axis .g-label { height: 24px; }
+.g-tick { position: absolute; top: 3px; padding-left: 4px; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+.g-group { background: var(--page); border-top: 1px solid var(--axis); margin-top: 6px; }
+.g-group > span { position: sticky; left: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px; }
+.g-bar { position: absolute; top: 8px; height: 12px; min-width: 6px; border-radius: 4px; }
+.g-bar.coat { background: var(--ink); }
+.g-bar.sheet { background: var(--ink-2); }
+.g-bar.conv { background: var(--axis); }
+.g-bar.ghost { background: transparent; border: 1px dashed var(--ink-2); }
+.g-bar:not(.ghost):hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.g-txt { position: absolute; top: 5px; padding-left: 6px; font-size: 12px; color: var(--ink); white-space: nowrap; }
+.g-txt .pill { font-size: 11px; }
+.g-today { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--crit); opacity: 0.55; pointer-events: none; }
+.g-mark { position: absolute; top: -3px; transform: translateX(-50%); font-size: 10px; font-style: normal; color: var(--ink-2); cursor: default; z-index: 1; }
+.g-mark.late { color: var(--crit-ink); }
+.legend .sw.ghost { background: transparent; border: 1px dashed var(--ink-2); }
+.legend .sw.today { width: 0; border-left: 2px solid var(--crit); border-radius: 0; opacity: 0.55; }
 .banner { border: 1px solid var(--border); border-left: 4px solid var(--accent); background: var(--surface); border-radius: 10px; padding: 12px 16px; }
 .banner.warn { border-left-color: var(--warn); }
 .banner b { display: block; margin-bottom: 2px; }
@@ -175,6 +202,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); fon
 .foot { text-align: center; color: var(--ink-2); font-size: 12px; padding: 0 24px 32px; }
 
 @media (max-width: 720px) {
+  .gantt { --label: 132px; }
+  .g-label { padding-left: 8px; }
   .alerts li { grid-template-columns: 1fr; gap: 2px; }
   .hbar { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
