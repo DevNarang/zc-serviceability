@@ -194,6 +194,10 @@ test('a planned conversion counts as supply and replaces the Forward Projection 
   const noQty = build(chain({ run: { baseKg: null } }));
   assert.equal(noQty.plan.runs[0].state, 'incomplete');
   assert.equal(planOf(noQty).length, 0);
+  // Rows come back from Airtable in any order; the page lists them by their number.
+  const two = chain();
+  two.ppConv = [{ ...two.ppConv[0], id: 'cv2', no: 2, sheets: 100, boxes: 400 }, two.ppConv[0]];
+  assert.deepEqual(build(two).plan.conversions.map((c) => c.label), ['CV-1', 'CV-2']);
   const noSku = build(chain({ conv: { sku: 'ZZ' } }));
   assert.match(noSku.plan.conversions[0].problem, /not in Production_ZC/);
   assert.equal(planOf(noSku).length, 0);

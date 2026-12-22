@@ -379,7 +379,9 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   const lotById = new Map(paperLots.map((l) => [l.id, l]));
   const batchById = new Map(rmBatches.map((b) => [b.id, b]));
 
-  const runs = T('ppRuns').filter((r) => !isCancelled(txt(r.status))).map((r) => {
+  // Airtable returns rows in no particular order: keep each table in its own numbering.
+  const byNo = (rows) => [...rows].sort((a, b) => num(a.no) - num(b.no));
+  const runs = byNo(T('ppRuns')).filter((r) => !isCancelled(txt(r.status))).map((r) => {
     const status = txt(r.status) || 'Planned';
     const mtnText = txt(r.mtn);
     const inDate = iso(r.inDate);
@@ -445,7 +447,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
     for (const w of run.waitsFor) alert('serious', 'Production plan', `Coating run ${run.label} is planned to start on ${run.inDate}, but ${w.what} only arrives on ${w.date}${w.overdue ? ' at the earliest (its expected date has passed)' : ''}. Its FG dates are moved out by ${run.slipDays} day(s).`);
   }
 
-  const sheeting = T('ppSheeting').filter((s) => !isCancelled(txt(s.status)) && runById.has(first(s.run))).map((s) => {
+  const sheeting = byNo(T('ppSheeting')).filter((s) => !isCancelled(txt(s.status)) && runById.has(first(s.run))).map((s) => {
     const run = runById.get(first(s.run));
     const sheets = num(s.sheets), sheetG = num(s.sheetG);
     const sheetedKg = num(s.sheetedKg) || (sheets * sheetG) / 1000;
@@ -469,7 +471,7 @@ export function buildModel(raw, { today, params: p0 = DEFAULTS, generatedAt = ne
   }
   const planClaim = new Map(); // coater -> kg of its reels that belong to a run already being coated
   const conversions = [];
-  for (const c of T('ppConv')) {
+  for (const c of byNo(T('ppConv'))) {
     const status = txt(c.status) || 'Planned';
     const sp = spById.get(first(c.sheeting));
     if (isCancelled(status) || !sp) continue;
